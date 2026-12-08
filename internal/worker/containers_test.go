@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"fabrenetes/internal/api"
@@ -92,5 +93,54 @@ esac
 	_, err = os.Stat(filepath.Join(dir, fmt.Sprint(next.PID)))
 	if !os.IsNotExist(err) || len(children.status()) > 0 {
 		t.Fatalf("deleted service kept its container: %v", err)
+	}
+}
+
+func TestConcurrentImageImportsKeepTheirIDs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("podman_test_dir", dir)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	const pull = `#!/bin/sh
+set -eu
+cd "$podman_test_dir"
+mkdir importing
+trap 'rmdir importing' EXIT
+sleep 0.05
+archive=${3#docker-archive:}
+cat "$archive" >> imports
+cat "$archive"
+`
+	err := os.WriteFile(filepath.Join(dir, "podman"), []byte(pull), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &packageStore{dir: dir}
+	first, second := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	for _, id := range []string{first, second} {
+		cache := filepath.Join(dir, "packages", id)
+		err = os.MkdirAll(cache, 0700)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.WriteFile(filepath.Join(cache, "clock.tar"), []byte(id+"\n"), 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var imports sync.WaitGroup
+	for _, id := range []string{first, second, first} {
+		imports.Add(1)
+		go func() {
+			defer imports.Done()
+			got, err := store.loadImage(context.Background(), id)
+			if err != nil || got != id {
+				t.Errorf("import %s: got %q, %v", id, got, err)
+			}
+		}()
+	}
+	imports.Wait()
+	data, err := os.ReadFile(filepath.Join(dir, "imports"))
+	if err != nil || strings.Count(string(data), first) != 1 || strings.Count(string(data), second) != 1 {
+		t.Fatalf("unexpected image imports: %s, %v", data, err)
 	}
 }

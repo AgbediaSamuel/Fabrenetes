@@ -60,10 +60,19 @@ func (s *packageStore) loadImage(ctx context.Context, id string) (string, error)
 	if len(files) != 1 || !files[0].Type().IsRegular() {
 		return "", errors.New("expected one saved image file")
 	}
+	s.imageMu.Lock()
+	defer s.imageMu.Unlock()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	image := s.images[id]
+	if image != "" {
+		return image, nil
+	}
 	archive := filepath.Join(directory, files[0].Name())
 	var failures []error
 	for _, format := range []string{"docker-archive:", "oci-archive:"} {
-		image, err := podman(ctx, "pull", "--quiet", format+archive)
+		output, err := podman(ctx, "pull", "--quiet", format+archive)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -71,10 +80,21 @@ func (s *packageStore) loadImage(ctx context.Context, id string) (string, error)
 			failures = append(failures, err)
 			continue
 		}
-		digest, err := hex.DecodeString(strings.TrimPrefix(image, "sha256:"))
-		if err != nil || len(digest) != sha256.Size {
-			return "", errors.New("upload an archive containing a single image")
+		for _, ref := range strings.Fields(output) {
+			ref = strings.TrimPrefix(ref, "sha256:")
+			if image != "" && image != ref {
+				return "", errors.New("upload an archive containing a single image")
+			}
+			image = ref
 		}
+		digest, err := hex.DecodeString(image)
+		if err != nil || len(digest) != sha256.Size {
+			return "", errors.New("Podman returned no valid image ID")
+		}
+		if s.images == nil {
+			s.images = make(map[string]string)
+		}
+		s.images[id] = image
 		return image, nil
 	}
 	return "", fmt.Errorf("load image: %w", errors.Join(failures...))

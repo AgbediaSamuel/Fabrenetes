@@ -21,6 +21,8 @@ import (
 
 type packageStore struct {
 	mu      sync.Mutex
+	imageMu sync.Mutex
+	images  map[string]string
 	baseURL string
 	dir     string
 	client  *http.Client

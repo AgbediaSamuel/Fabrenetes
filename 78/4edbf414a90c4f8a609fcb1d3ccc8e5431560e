@@ -1,0 +1,24 @@
+internal/worker/containers_test.go
+  s_42497d430f6009::t_893904035cb8d0 10,98-145
+  s_42497d430f6009::t_e7785b23bfb8fd 146
+internal/worker/containers.go
+  s_42497d430f6009::t_c2443ce858a2e6 63-71,75,83-90,92-95,97
+internal/worker/packages.go
+  s_42497d430f6009::t_3701e5f4fd607b 24-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "784edbf414a90c4f8a609fcb1d3ccc8e5431560e",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

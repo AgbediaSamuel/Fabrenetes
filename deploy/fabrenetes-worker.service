@@ -6,6 +6,7 @@ After=network-online.target
 [Service]
 Type=simple
 User=ubuntu
+PAMName=login
 EnvironmentFile=/etc/fabrenetes/worker.env
 ExecStart=/usr/local/bin/fabrenetes worker --id %H --coordinator ${coordinator_url}
 

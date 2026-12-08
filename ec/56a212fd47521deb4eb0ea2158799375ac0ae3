@@ -1,0 +1,68 @@
+internal/worker/packages.go
+  s_42497d430f6009::t_3d71b1555d5bb4 31
+README.md
+  s_42497d430f6009::t_639481fa9f38fa 114-116
+  s_42497d430f6009::t_c451de1678c6fa 9,102-113,117,162,206
+cmd/fabrenetes/main.go
+  s_42497d430f6009::t_d619f5325a32eb 55
+internal/worker/processes.go
+  s_42497d430f6009::t_3d71b1555d5bb4 22-23,35,68-72,84,101,108-109,118-122,132-135,147,151-156,158,160-161,183-186,188-197,206-223,225,228-244,251,254,260-263,268
+  s_42497d430f6009::t_f8da9b88f17594 112,115
+internal/coordinator/services.go
+  s_42497d430f6009::t_1db8a2c5101d57 5,19-25,36,42-48,62,65-69,93-105,230-235,239-241,261
+internal/coordinator/dashboard/app.js
+  s_42497d430f6009::t_0a93927e7b994d 6-8,57,80,174,184,265-267,269-271,287-302
+  s_42497d430f6009::t_5921bb3d08ebf5 268
+  s_42497d430f6009::t_3468e71ef2948d 372-373,386,390-399
+  s_42497d430f6009::t_f0b698684e0920 303
+internal/api/api.go
+  s_42497d430f6009::t_10a09d8df80bb2 15,30,33,44,47,157
+cmd/fabrenetes/services.go
+  s_42497d430f6009::t_86c0d3d00300e5 25-27,42,76-83,95-101,106-118,152,154-157,167
+internal/coordinator/containers_test.go
+  s_42497d430f6009::t_caa8a69065f568 66
+  s_42497d430f6009::t_8b298dae0c84be 1-65,67-104
+internal/coordinator/dashboard/index.html
+  s_42497d430f6009::t_d619f5325a32eb 65-94,96-101,105
+  s_42497d430f6009::t_5921bb3d08ebf5 95
+  s_42497d430f6009::t_0a93927e7b994d 102
+internal/coordinator/state.go
+  s_42497d430f6009::t_b0b8d7ba89bd9c 45,48-51,180,189-191
+cmd/fabrenetes/packages_test.go
+  s_42497d430f6009::t_65e211ae818179 12-13,89-147
+  s_42497d430f6009::t_11a277969f1ce0 148
+internal/coordinator/server.go
+  s_42497d430f6009::t_9fc6405e397f31 101
+internal/coordinator/packages.go
+  s_42497d430f6009::t_294226ef7b44bf 210-224
+demo/Dockerfile
+  s_42497d430f6009::t_caa8a69065f568 3
+  s_42497d430f6009::t_c451de1678c6fa 1-2
+internal/worker/ports.go
+  s_42497d430f6009::t_f8da9b88f17594 22-28,31,43
+internal/coordinator/dashboard/styles.css
+  s_42497d430f6009::t_5921bb3d08ebf5 547-551
+  s_42497d430f6009::t_3468e71ef2948d 507-546,552-560
+internal/worker/containers.go
+  s_42497d430f6009::t_4b156abb697065 1-142
+internal/worker/containers_test.go
+  s_42497d430f6009::t_656e1dc59acbed 1-96
+internal/worker/worker.go
+  s_42497d430f6009::t_7f1f419518a44c 84-86,104,151-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec56a212fd47521deb4eb0ea2158799375ac0ae3",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

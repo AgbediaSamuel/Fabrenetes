@@ -28,6 +28,7 @@ type packageStore struct {
 
 type preparation struct {
 	directory string
+	image     string
 	err       error
 }
 

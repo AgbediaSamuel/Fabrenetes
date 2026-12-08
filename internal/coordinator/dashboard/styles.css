@@ -504,6 +504,60 @@ input[type="checkbox"]:focus-visible {
   border: 0;
 }
 
+.runtime-choice, .runtime-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.runtime-choice {
+  margin-top: 17px;
+}
+
+.runtime-choice legend {
+  padding: 0;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.runtime-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 0 0;
+  padding: 6px 10px;
+  border: 1px solid #d5dae1;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.runtime-choice input {
+  width: auto;
+  margin: 0;
+  accent-color: #5148b7;
+}
+
+.runtime-choice label:has(:checked) {
+  border-color: #697386;
+  background: #f7f8fa;
+}
+
+.runtime-choice label:has(:focus-visible) {
+  outline: 2px solid #697386;
+  outline-offset: 2px;
+}
+
+.command-override {
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.command-override summary {
+  cursor: pointer;
+}
+
 .upload-field legend {
   margin-bottom: 7px;
   padding: 0;

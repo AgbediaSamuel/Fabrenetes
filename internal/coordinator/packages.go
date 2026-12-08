@@ -207,3 +207,18 @@ func (s *Coordinator) packagePath(id string) (string, error) {
 	}
 	return path, nil
 }
+
+func (s *Coordinator) checkImageUpload(id string) error {
+	manifest, err := s.packagePath(id)
+	if err != nil {
+		return err
+	}
+	files, err := os.ReadDir(filepath.Join(filepath.Dir(manifest), "files"))
+	if err != nil {
+		return err
+	}
+	if len(files) != 1 || !files[0].Type().IsRegular() {
+		return errors.New("upload one saved container image file")
+	}
+	return nil
+}

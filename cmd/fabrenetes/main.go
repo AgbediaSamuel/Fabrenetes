@@ -52,7 +52,7 @@ func run(ctx context.Context, args []string) error {
 	case "delete":
 		return deleteService(ctx, args[1:])
 	case "help", "--help", "-h":
-		fmt.Println("Usage: fabrenetes <command> [flags]\n\nCommands:\n  coordinator  Run the coordinator\n  worker       Run a worker agent\n  workers      List workers\n  create       Create a service from an executable\n  services     List services and their processes\n  delete       Stop and remove a service\n\nUse fabrenetes <command> --help for flags.")
+		fmt.Println("Usage: fabrenetes <command> [flags]\n\nCommands:\n  coordinator  Run the coordinator\n  worker       Run a worker agent\n  workers      List workers\n  create       Create a service from an executable or container image\n  services     List services and their instances\n  delete       Stop and remove a service\n\nUse fabrenetes <command> --help for flags.")
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q", args[0])

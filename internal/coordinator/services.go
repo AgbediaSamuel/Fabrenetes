@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -15,8 +16,13 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &request) {
 		return
 	}
-	if !api.ValidName(request.Name) || strings.TrimSpace(request.Command) == "" || request.Replicas < 1 {
-		writeError(w, http.StatusBadRequest, "name, command, and a positive replica count are required")
+	if !api.ValidName(request.Name) || request.Replicas < 1 {
+		writeError(w, http.StatusBadRequest, "a name and a positive replica count are required")
+		return
+	}
+	err := validateWorkload(request)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if request.Port < 0 || request.Port > 65535 {
@@ -27,17 +33,19 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "stateful services require exactly three replicas")
 		return
 	}
-	err := normalizePartitioning(&request)
+	err = normalizePartitioning(&request)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if request.Package != "" {
-		_, err := s.packagePath(request.Package)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
+		_, err = s.packagePath(request.Package)
+	} else if request.Image != "" {
+		err = s.checkImageUpload(request.Image)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	s.mu.Lock()
 	_, exists := s.services[request.Name]
@@ -51,10 +59,14 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 		service.Instances[i].InstanceStatus = api.InstanceStatus{ID: rand.Text(), Status: "pending"}
 	}
 	if request.Stateful {
-		workers := s.stateWorkers()
+		workers := s.stateWorkers(request)
 		if len(workers) != 3 {
 			s.mu.Unlock()
-			writeError(w, http.StatusConflict, "stateful services need three available workers with distinct state addresses")
+			message := "stateful services need three available workers with distinct state addresses"
+			if request.Image != "" {
+				message += " and container support"
+			}
+			writeError(w, http.StatusConflict, message)
 			return
 		}
 		service.State = &api.StateGroup{ID: rand.Text(), Partitioning: request.Partitioning, Partitions: request.Partitions}
@@ -76,6 +88,19 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 	service = s.serviceState(s.services[service.Name])
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, service)
+}
+
+func validateWorkload(spec api.ServiceSpec) error {
+	if spec.Image == "" && strings.TrimSpace(spec.Command) == "" {
+		return errors.New("a process service needs a command")
+	}
+	if spec.Image != "" && spec.Package != "" {
+		return errors.New("choose a container image or process files")
+	}
+	if spec.Image != "" && strings.TrimSpace(spec.Command) == "" && (spec.Command != "" || len(spec.Args) > 0) {
+		return errors.New("provide a command to override the image command")
+	}
+	return nil
 }
 
 func (s *Coordinator) listServices(w http.ResponseWriter, r *http.Request) {
@@ -202,11 +227,17 @@ func (s *Coordinator) assignPending(services map[string]api.Service) bool {
 			if instance.WorkerID != "" {
 				continue
 			}
-			chosen := workers[0]
-			for _, id := range workers[1:] {
-				if counts[id] < counts[chosen] {
+			chosen := ""
+			for _, id := range workers {
+				if service.Image != "" && !s.workers[id].Containers {
+					continue
+				}
+				if chosen == "" || counts[id] < counts[chosen] {
 					chosen = id
 				}
+			}
+			if chosen == "" {
+				break
 			}
 			instance.WorkerID = chosen
 			counts[chosen]++
@@ -227,6 +258,7 @@ func (s *Coordinator) assignments(workerID string) []api.Assignment {
 					Command: service.Command,
 					Args:    service.Args,
 					Package: service.Package,
+					Image:   service.Image,
 					Port:    service.Port,
 					StopID:  instance.StopID,
 					State:   service.State,

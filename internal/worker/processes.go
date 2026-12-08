@@ -19,6 +19,8 @@ type process struct {
 	status     api.InstanceStatus
 	restart    bool
 	directory  string
+	image      string
+	container  string
 	preparing  <-chan preparation
 	cancel     context.CancelFunc
 }
@@ -30,6 +32,7 @@ type processes struct {
 	packages     *packageStore
 	preparations sync.WaitGroup
 	stateURL     string
+	ownerLabel   string
 }
 
 func (p *processes) status() []api.InstanceStatus {
@@ -62,7 +65,11 @@ func (p *processes) apply(assignments []api.Assignment) {
 	}
 	for id, child := range p.instances {
 		if !desired[id] {
-			child.remove()
+			err := child.remove()
+			if err != nil {
+				fmt.Printf("Could not remove instance %s: %v\n", id, err)
+				continue
+			}
 			delete(p.instances, id)
 		}
 	}
@@ -74,7 +81,7 @@ func (p *processes) apply(assignments []api.Assignment) {
 				status:     api.InstanceStatus{ID: assignment.ID},
 			}
 			p.instances[assignment.ID] = child
-			if assignment.Package == "" {
+			if assignment.Package == "" && assignment.Image == "" {
 				p.start(child)
 			} else {
 				p.prepare(child)
@@ -91,22 +98,28 @@ func (p *processes) apply(assignments []api.Assignment) {
 						child.status.Error = result.err.Error()
 					} else {
 						child.directory = result.directory
+						child.image = result.image
 						p.start(child)
 					}
 				default:
 				}
 			}
 			if assignment.StopID != child.assignment.StopID {
-				child.assignment.StopID = assignment.StopID
-				if child.command != nil && child.done != nil {
-					err := syscall.Kill(-child.command.Process.Pid, syscall.SIGKILL)
+				if child.done != nil {
+					err := child.kill()
 					if err != nil && err != syscall.ESRCH {
 						fmt.Printf("Could not stop %s instance %s: %v\n", assignment.Service, assignment.ID, err)
+						continue
 					}
 				}
+				child.assignment.StopID = assignment.StopID
 			}
 			if child.restart {
-				child.stop()
+				err := child.stop()
+				if err != nil {
+					child.status.Error = err.Error()
+					continue
+				}
 				child.status.Restarts++
 				p.start(child)
 			}
@@ -116,7 +129,10 @@ func (p *processes) apply(assignments []api.Assignment) {
 
 func (p *processes) stop() {
 	for _, child := range p.instances {
-		child.remove()
+		err := child.remove()
+		if err != nil {
+			fmt.Printf("Could not stop %s: %v\n", child.assignment.ID, err)
+		}
 	}
 	p.preparations.Wait()
 }
@@ -128,15 +144,21 @@ func (p *processes) prepare(child *process) {
 	child.preparing = result
 	child.status.Status = "preparing"
 	id := child.assignment.Package
+	image := child.assignment.Image
 	p.preparations.Add(1)
 	go func() {
 		defer p.preparations.Done()
-		directory, err := p.packages.prepare(ctx, id)
+		var prepared preparation
+		if image != "" {
+			prepared.image, prepared.err = p.packages.loadImage(ctx, image)
+		} else {
+			prepared.directory, prepared.err = p.packages.prepare(ctx, id)
+		}
 		select {
-		case result <- preparation{directory: directory, err: err}:
+		case result <- prepared:
 		case <-ctx.Done():
-			if directory != "" {
-				os.RemoveAll(directory)
+			if prepared.directory != "" {
+				os.RemoveAll(prepared.directory)
 			}
 		}
 	}()
@@ -158,60 +180,90 @@ func (p *processes) start(child *process) {
 		fmt.Printf("Could not start %s: %v\n", child.assignment.Service, err)
 		return
 	}
-	command := exec.Command(child.assignment.Command, child.assignment.Args...)
-	command.Dir = child.directory
-	command.Env = append(os.Environ(),
-		"worker_id="+p.workerID,
-		"service_name="+child.assignment.Service,
-		"instance_id="+child.assignment.ID,
-	)
-	if child.assignment.State != nil {
-		command.Env = append(command.Env, "state_url="+p.stateURL+"/state/"+child.assignment.State.ID)
+	env := []string{
+		"worker_id=" + p.workerID,
+		"service_name=" + child.assignment.Service,
+		"instance_id=" + child.assignment.ID,
 	}
-	if port > 0 {
-		command.Env = append(command.Env, fmt.Sprintf("service_port=%d", port))
+	if child.image != "" {
+		err = p.startContainer(child, port, env)
+	} else {
+		if child.assignment.State != nil {
+			env = append(env, "state_url="+p.stateURL+"/state/"+child.assignment.State.ID)
+		}
+		if port > 0 {
+			env = append(env, fmt.Sprintf("service_port=%d", port))
+		}
+		err = child.startProcess(env)
 	}
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	err = command.Start()
 	if err != nil {
 		child.status.Error = err.Error()
 		fmt.Printf("Could not start %s: %v\n", child.assignment.Service, err)
 		return
 	}
-	child.command = command
-	child.status.PID = command.Process.Pid
 	child.status.Port = port
 	child.status.Status = "running"
-	child.done = make(chan error, 1)
-	done := child.done
-	go func() { done <- command.Wait() }()
-	fmt.Printf("Started %s as process %d\n", child.assignment.Service, command.Process.Pid)
+	fmt.Printf("Started %s as process %d\n", child.assignment.Service, child.status.PID)
 }
 
-func (p *process) stop() {
-	if p.command == nil {
-		return
+func (p *process) startProcess(env []string) error {
+	command := exec.Command(p.assignment.Command, p.assignment.Args...)
+	command.Dir = p.directory
+	command.Env = append(os.Environ(), env...)
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err := command.Start()
+	if err != nil {
+		return err
 	}
-	_ = syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL)
+	p.command = command
+	p.status.PID = command.Process.Pid
+	done := make(chan error, 1)
+	p.done = done
+	go func() { done <- command.Wait() }()
+	return nil
+}
+
+func (p *process) kill() error {
+	if p.container != "" {
+		_, err := podman(context.Background(), "kill", p.container)
+		return err
+	}
+	return syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL)
+}
+
+func (p *process) stop() error {
+	if p.container != "" {
+		_, err := podman(context.Background(), "rm", "--force", "--ignore", p.container)
+		if err != nil {
+			return err
+		}
+		p.container = ""
+	} else if p.command != nil {
+		_ = p.kill()
+	}
 	if p.done != nil {
 		<-p.done
 		p.done = nil
 	}
 	p.command = nil
+	return nil
 }
 
-func (p *process) remove() {
+func (p *process) remove() error {
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil
 		p.preparing = nil
 	}
-	p.stop()
+	err := p.stop()
+	if err != nil {
+		return err
+	}
 	if p.directory != "" {
 		os.RemoveAll(p.directory)
 		p.directory = ""
 	}
+	return nil
 }

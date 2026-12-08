@@ -42,8 +42,12 @@ func (s *Coordinator) ConfigureData(directory string) error {
 	instances := make(map[string]bool)
 	groups := make(map[string]bool)
 	for name, service := range services {
-		if !api.ValidName(name) || name != service.Name || strings.TrimSpace(service.Command) == "" || service.Replicas < 1 || len(service.Instances) != service.Replicas {
+		if !api.ValidName(name) || name != service.Name || service.Replicas < 1 || len(service.Instances) != service.Replicas {
 			return fmt.Errorf("invalid saved service %q", name)
+		}
+		err = validateWorkload(service.ServiceSpec)
+		if err != nil {
+			return fmt.Errorf("invalid saved service %q: %w", name, err)
 		}
 		if service.Stateful {
 			err = normalizePartitioning(&service.ServiceSpec)
@@ -173,7 +177,7 @@ func validateStateGroup(service api.Service) error {
 	return nil
 }
 
-func (s *Coordinator) stateWorkers() []api.Worker {
+func (s *Coordinator) stateWorkers(spec api.ServiceSpec) []api.Worker {
 	counts := make(map[string]int)
 	for _, service := range s.services {
 		for _, instance := range service.Instances {
@@ -182,6 +186,9 @@ func (s *Coordinator) stateWorkers() []api.Worker {
 	}
 	workers := make([]api.Worker, 0)
 	for _, worker := range s.workers {
+		if spec.Image != "" && !worker.Containers {
+			continue
+		}
 		if s.now().Sub(worker.LastSeen) < s.timeout && worker.StateAddress != "" {
 			workers = append(workers, worker)
 		}

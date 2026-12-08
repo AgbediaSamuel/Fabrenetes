@@ -81,7 +81,9 @@ func Run(ctx context.Context, config Config) error {
 		stateURL = "http://" + net.JoinHostPort(host, port)
 		fmt.Println("Collections listening on", listener.Addr())
 	}
-	children := processes{workerID: config.ID, instances: make(map[string]*process), ctx: ctx, packages: packages, stateURL: stateURL}
+	ownerLabel := fmt.Sprintf("fabrenetes.owner=%x", sha256.Sum256([]byte(baseURL+"\x00"+config.ID)))
+	previous, containers := previousContainers(ctx, ownerLabel)
+	children := processes{ownerLabel: ownerLabel, workerID: config.ID, instances: make(map[string]*process), ctx: ctx, packages: packages, stateURL: stateURL}
 	defer children.stop()
 	heartbeatURL := baseURL + "/workers/" + url.PathEscape(config.ID) + "/heartbeat"
 	sessionID := ""
@@ -99,7 +101,7 @@ func Run(ctx context.Context, config Config) error {
 		registering := sessionID == ""
 		if registering {
 			err = post(ctx, client, baseURL+"/workers", api.RegisterRequest{
-				ID: config.ID, Hostname: config.Hostname, StateAddress: stateAddress,
+				ID: config.ID, Hostname: config.Hostname, StateAddress: stateAddress, Containers: containers,
 			}, http.StatusCreated, &current)
 			if err == nil && current.SessionID == "" {
 				err = errors.New("registration response has no session ID")
@@ -146,6 +148,14 @@ func Run(ctx context.Context, config Config) error {
 			}
 			if registering {
 				sessionID = current.SessionID
+				if len(previous) > 0 {
+					args := append([]string{"rm", "--force", "--ignore"}, previous...)
+					_, err = podman(ctx, args...)
+					if err != nil {
+						return fmt.Errorf("remove previous worker containers: %w", err)
+					}
+					previous = nil
+				}
 				fmt.Printf("Worker %s registered with %s\n", config.ID, baseURL)
 			} else {
 				if dictionaries != nil {

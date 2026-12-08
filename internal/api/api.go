@@ -12,6 +12,7 @@ type RegisterRequest struct {
 	ID           string `json:"id"`
 	Hostname     string `json:"hostname"`
 	StateAddress string `json:"state_address,omitempty"`
+	Containers   bool   `json:"containers,omitempty"`
 }
 
 type HeartbeatRequest struct {
@@ -26,9 +27,10 @@ type HeartbeatResponse struct {
 
 type ServiceSpec struct {
 	Name         string   `json:"name"`
-	Command      string   `json:"command"`
+	Command      string   `json:"command,omitempty"`
 	Args         []string `json:"args,omitempty"`
 	Package      string   `json:"package,omitempty"`
+	Image        string   `json:"image,omitempty"`
 	Replicas     int      `json:"replicas"`
 	Port         int      `json:"port,omitempty"`
 	Stateful     bool     `json:"stateful,omitempty"`
@@ -39,9 +41,10 @@ type ServiceSpec struct {
 type Assignment struct {
 	ID      string      `json:"id"`
 	Service string      `json:"service"`
-	Command string      `json:"command"`
+	Command string      `json:"command,omitempty"`
 	Args    []string    `json:"args,omitempty"`
 	Package string      `json:"package,omitempty"`
+	Image   string      `json:"image,omitempty"`
 	Port    int         `json:"port,omitempty"`
 	StopID  string      `json:"stop_id,omitempty"`
 	State   *StateGroup `json:"state,omitempty"`
@@ -151,6 +154,7 @@ type Worker struct {
 	Hostname     string    `json:"hostname"`
 	IP           string    `json:"ip"`
 	CanStart     bool      `json:"can_start"`
+	Containers   bool      `json:"containers,omitempty"`
 	SessionID    string    `json:"session_id"`
 	Status       string    `json:"status"`
 	LastSeen     time.Time `json:"last_seen"`

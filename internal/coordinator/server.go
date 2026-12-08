@@ -98,6 +98,7 @@ func (s *Coordinator) register(w http.ResponseWriter, r *http.Request) {
 		Status:       "ready",
 		LastSeen:     s.now().UTC(),
 		StateAddress: request.StateAddress,
+		Containers:   request.Containers,
 	}
 	previous, registered := s.workers[worker.ID]
 	s.workers[worker.ID] = worker

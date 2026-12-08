@@ -58,32 +58,51 @@
       <aside class="panel" aria-labelledby="create-heading">
         <div class="panel-heading">
           <h2 id="create-heading">Create service</h2>
-          <p class="muted">Upload an application or use a command already on the workers.</p>
         </div>
         <form id="create-form">
           <label for="name">Service name</label>
           <input id="name" name="name" placeholder="clock-one" required autocomplete="off">
-          <fieldset class="upload-field">
-            <legend>Application files (optional)</legend>
-            <button id="choose-files" class="file-choice" type="button">Choose files</button>
-            <button id="choose-folder" class="file-choice" type="button">Choose folder</button>
-            <button id="clear-package" class="file-clear" type="button" hidden>Clear</button>
-            <input id="package-file" type="file" multiple hidden>
-            <input id="package-folder" type="file" webkitdirectory multiple hidden>
-            <p id="package-selection" class="help" role="status"></p>
-            <details id="package-permissions" hidden>
-              <summary>Additional executables</summary>
-              <label for="executable-paths">Other programs the app runs (one relative path per line)</label>
-              <textarea id="executable-paths" rows="2" placeholder="bin/helper" spellcheck="false"></textarea>
+          <fieldset class="runtime-choice">
+            <legend>Run as</legend>
+            <label><input type="radio" name="runtime" value="process" checked>Process</label>
+            <label><input type="radio" name="runtime" value="container">Container</label>
+          </fieldset>
+          <fieldset id="process-fields" class="runtime-fields">
+            <fieldset class="upload-field">
+              <legend>Application files (optional)</legend>
+              <button id="choose-files" class="file-choice" type="button">Choose files</button>
+              <button id="choose-folder" class="file-choice" type="button">Choose folder</button>
+              <button id="clear-package" class="file-clear" type="button" hidden>Clear</button>
+              <input id="package-file" type="file" multiple hidden>
+              <input id="package-folder" type="file" webkitdirectory multiple hidden>
+              <p id="package-selection" class="help" role="status"></p>
+              <details id="package-permissions" hidden>
+                <summary>Additional executables</summary>
+                <label for="executable-paths">Other programs the app runs (one relative path per line)</label>
+                <textarea id="executable-paths" rows="2" placeholder="bin/helper" spellcheck="false"></textarea>
+              </details>
+            </fieldset>
+            <label for="command">Command</label>
+            <input id="command" name="command" value="clock" required autocomplete="off" spellcheck="false" aria-describedby="command-help">
+            <p id="command-help" class="help">Use a worker command or an uploaded program such as ./clock.</p>
+            <label for="args">Arguments (optional)</label>
+            <textarea id="args" name="args" rows="2" placeholder="server.js" spellcheck="false" aria-describedby="args-help"></textarea>
+            <p id="args-help" class="help">One argument per line.</p>
+          </fieldset>
+          <fieldset id="container-fields" class="runtime-fields" hidden disabled>
+            <label for="image">Container image</label>
+            <input id="image" type="file" required aria-describedby="image-help">
+            <p id="image-help" class="help">Choose a file from <code>podman save</code> or <code>docker save</code>.</p>
+            <p id="container-workers" class="help"></p>
+            <details class="command-override">
+              <summary>Override image command</summary>
+              <label for="image-command">Command</label>
+              <input id="image-command" name="command" autocomplete="off" spellcheck="false" placeholder="Image default">
+              <label for="image-args">Arguments (one per line)</label>
+              <textarea id="image-args" name="args" rows="2" spellcheck="false" disabled></textarea>
             </details>
           </fieldset>
-          <label for="command">Command</label>
-          <input id="command" name="command" value="clock" required autocomplete="off" spellcheck="false" aria-describedby="command-help">
-          <p id="command-help" class="help">Use a worker command or an uploaded program such as ./clock.</p>
-          <label for="args">Arguments (optional)</label>
-          <textarea id="args" name="args" rows="2" placeholder="server.js" spellcheck="false" aria-describedby="args-help"></textarea>
-          <p id="args-help" class="help">One argument per line.</p>
-          <label for="port">Starting port</label>
+          <label for="port" id="port-label">Starting port</label>
           <input id="port" name="port" type="number" min="1" max="65535" value="9001" aria-describedby="port-help">
           <p id="port-help" class="help">Each instance gets an available port on its worker, starting here.</p>
           <label class="checkbox-field" for="stateful">

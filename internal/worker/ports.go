@@ -19,9 +19,16 @@ func (p *processes) availablePort(child *process) (int, error) {
 			used[other.status.Port] = true
 		}
 	}
+	canBind := func(port int) (bool, error) {
+		available, err := portAvailable(port)
+		if child.assignment.Image != "" && errors.Is(err, syscall.EACCES) {
+			return false, nil
+		}
+		return available, err
+	}
 	previous := child.status.Port
 	if previous > 0 && !used[previous] {
-		available, err := portAvailable(previous)
+		available, err := canBind(previous)
 		if err != nil {
 			return 0, err
 		}
@@ -33,7 +40,7 @@ func (p *processes) availablePort(child *process) (int, error) {
 		if used[port] || port == previous {
 			continue
 		}
-		available, err := portAvailable(port)
+		available, err := canBind(port)
 		if err != nil {
 			return 0, err
 		}

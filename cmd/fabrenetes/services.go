@@ -22,8 +22,9 @@ import (
 func createService(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("create", flag.ContinueOnError)
 	name := flags.String("name", "", "service name (required)")
-	replicas := flags.Int("replicas", 1, "number of processes to run")
-	port := flags.Int("port", 0, "starting port; each worker picks an available port per instance")
+	replicas := flags.Int("replicas", 1, "number of instances to run")
+	port := flags.Int("port", 0, "application port; each worker picks an available port at or above it")
+	image := flags.String("image", "", "file containing a prebuilt container image")
 	var packagePaths []string
 	flags.Func("package", "application file or directory to upload (repeat for multiple files)", func(path string) error {
 		if path == "" {
@@ -38,6 +39,7 @@ func createService(ctx context.Context, args []string) error {
 	address := coordinatorFlag(flags)
 	flags.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: fabrenetes create [flags] executable [args...]")
+		fmt.Fprintln(os.Stderr, "       fabrenetes create [flags] --image file [executable [args...]]")
 		flags.PrintDefaults()
 	}
 	err := flags.Parse(args)
@@ -71,8 +73,14 @@ func createService(ctx context.Context, args []string) error {
 			return errors.New("partitioning and partitions require --stateful")
 		}
 	}
-	if !api.ValidName(*name) || *replicas < 1 || flags.NArg() == 0 {
-		return errors.New("create requires a valid name, positive replica count, and executable")
+	if !api.ValidName(*name) || *replicas < 1 {
+		return errors.New("create requires a valid name and a positive replica count")
+	}
+	if *image != "" && len(packagePaths) > 0 {
+		return errors.New("choose either --image or --package")
+	}
+	if *image == "" && flags.NArg() == 0 {
+		return errors.New("a process service requires an executable")
 	}
 	if *port < 0 || *port > 65535 {
 		return errors.New("port must be between 1 and 65535 when supplied")
@@ -80,17 +88,34 @@ func createService(ctx context.Context, args []string) error {
 
 	spec := api.ServiceSpec{
 		Name:     *name,
-		Command:  flags.Arg(0),
-		Args:     flags.Args()[1:],
 		Replicas: *replicas,
 		Port:     *port,
 		Stateful: *stateful,
+	}
+	if flags.NArg() > 0 {
+		if strings.TrimSpace(flags.Arg(0)) == "" {
+			return errors.New("executable cannot be blank")
+		}
+		spec.Command = flags.Arg(0)
+		spec.Args = flags.Args()[1:]
 	}
 	if *stateful {
 		spec.Partitioning = *partitioning
 		spec.Partitions = *partitions
 	}
-	if len(packagePaths) > 0 {
+	if *image != "" {
+		info, err := os.Lstat(*image)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("--image requires a single image archive file")
+		}
+		spec.Image, err = uploadPackage(ctx, *address, []string{*image})
+		if err != nil {
+			return err
+		}
+	} else if len(packagePaths) > 0 {
 		spec.Package, err = uploadPackage(ctx, *address, packagePaths)
 		if err != nil {
 			return err
@@ -124,8 +149,12 @@ func listServices(ctx context.Context, args []string) error {
 		return err
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "SERVICE\tWORKER\tPORT\tPID\tSTATUS\tRESTARTS\tADDRESS\tERROR")
+	fmt.Fprintln(writer, "SERVICE\tTYPE\tWORKER\tPORT\tPID\tSTATUS\tRESTARTS\tADDRESS\tERROR")
 	for _, service := range result.Services {
+		kind := "process"
+		if service.Image != "" {
+			kind = "container"
+		}
 		for _, instance := range service.Instances {
 			port := "-"
 			if instance.Port > 0 {
@@ -135,7 +164,7 @@ func listServices(ctx context.Context, args []string) error {
 			if service.Endpoint != "" {
 				endpoint = strings.TrimRight(*address, "/") + service.Endpoint
 			}
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\n", service.Name, instance.WorkerID, port, instance.PID, instance.Status, instance.Restarts, endpoint, instance.Error)
+			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\n", service.Name, kind, instance.WorkerID, port, instance.PID, instance.Status, instance.Restarts, endpoint, instance.Error)
 		}
 	}
 	return writer.Flush()

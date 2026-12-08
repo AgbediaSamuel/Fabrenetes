@@ -6,7 +6,7 @@ This is an ongoing project for Minerva University's Distributed Systems Tutorial
 
 ## How it works
 
-A service describes an application command and how many copies to run. The coordinator chooses workers for those copies. Worker agents start the applications on their machines and report their status.
+A service describes the process or container to run and how many copies it needs. The coordinator chooses workers for those copies. Worker agents start the applications on their machines and report their status.
 
 New copies go to the available worker with the fewest assigned copies. Workers can allocate separate ports and restart crashed applications while communicating with the coordinator.
 
@@ -99,6 +99,22 @@ In the dashboard, choose files or a folder and enter the same command. The CLI p
 
 The coordinator stores the files individually. Each worker downloads them and starts each copy in its own directory. A process restart reuses that directory. Deleting the service removes its working directories.
 
+## Run a container
+
+Build an image for your Linux workers and save it to a file. For example, from the repository root you can build the clock image and run two copies:
+
+```sh
+podman build -t clock ./demo
+podman save -o /tmp/clock.tar clock
+fabrenetes create --name clock-container --image /tmp/clock.tar --port 9001 --replicas 2
+```
+
+You can also upload an image saved with `docker save`. In the dashboard, choose **Container** and select the file. Fabrenetes uses the command in the image unless you enter another one. For an HTTP app, enter the port it listens on inside the container. Each worker publishes that port on an available port of its own.
+
+Start two Linux workers with Podman installed to see the clock run on both. Call `curl http://127.0.0.1:8080/apps/clock-container/time` a few times and look at the worker ID in each response. Click **Stop instance** to replace one of the containers.
+
+Use `--stateful` to give a container service its own dictionary. This needs three workers with Podman and collections enabled. Install `slirp4netns` alongside Podman when the containers connect to a worker's dictionary through its loopback address.
+
 ## A service with stored data
 
 The first collection is a dictionary with `Get`, `Put`, and `Delete`. It stores JSON values under string keys. Each service has its own dictionary, copied across three workers. Each partition has a leader that orders its changes, and a write returns success after at least two workers have recorded it on disk. Reads also go through that leader and confirm it can still reach a majority.
@@ -143,7 +159,7 @@ The `coordinator` and `worker` commands run those programs. Other commands call 
 | CLI command | API request | What it does |
 | --- | --- | --- |
 | `fabrenetes workers` | `GET /workers` | Lists workers, their IP addresses, and status. |
-| `fabrenetes create` | `POST /services` | Creates a service from a command and a number of copies. |
+| `fabrenetes create` | `POST /services` | Creates a service from a process command or a container image and a number of copies. |
 | `fabrenetes services` | `GET /services` | Shows each copy's placement, port, process ID, status, restart count, and service address. |
 | `fabrenetes delete <name>` | `DELETE /services/{name}` | Removes a service and tells its workers to stop its applications. |
 
@@ -187,4 +203,4 @@ The tests cover worker registration, application placement, package delivery, pr
 
 ## Current limits
 
-Applications run as ordinary processes, using either uploaded packages or programs already installed on the workers. An unreachable worker's applications are not automatically moved elsewhere. Dictionaries use a fixed group of three workers and need two available workers to serve requests. Changing that group, moving partitions between worker groups, and transactions are future work. Replication uses [HashiCorp Raft](https://github.com/hashicorp/raft). The coordinator is the single entry point for balanced requests. Containers are also future work.
+Containers run on Linux workers with Podman. An unreachable worker's applications are not automatically moved elsewhere. Dictionaries use a fixed group of three workers and need two available workers to serve requests. Changing that group, moving partitions between worker groups, and transactions are future work. Replication uses [HashiCorp Raft](https://github.com/hashicorp/raft). The coordinator is the single entry point for balanced requests.

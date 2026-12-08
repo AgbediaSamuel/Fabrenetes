@@ -3,6 +3,9 @@ const pendingView = document.getElementById('pending');
 const connectionError = document.getElementById('connection-error');
 const actionMessage = document.getElementById('action-message');
 const form = document.getElementById('create-form');
+const imageInput = document.getElementById('image');
+const imageCommand = document.getElementById('image-command');
+const imageArgs = document.getElementById('image-args');
 const packageInput = document.getElementById('package-file');
 const folderInput = document.getElementById('package-folder');
 const clearPackage = document.getElementById('clear-package');
@@ -51,6 +54,7 @@ function instanceCard(service, instance) {
   const heading = element('div', 'row');
   const title = element('div', 'instance-title');
   title.append(element('h3', 'instance-name', service.name));
+  if (service.image) title.append(element('span', 'service-kind', 'Container'));
   if (service.stateful) title.append(element('span', 'service-kind', 'Stateful'));
   heading.append(title, badge(instance.status));
   card.append(heading, element('p', 'instance-id', instance.id));
@@ -73,7 +77,7 @@ function instanceCard(service, instance) {
   stopButton.dataset.action = 'stop';
   stopButton.disabled = stopping || instance.status !== 'running' || !instance.pid;
   stopButton.setAttribute('aria-label', `Stop instance ${instance.id} of ${service.name}`);
-  stopButton.title = 'Stops this process; its worker will start a replacement';
+  stopButton.title = 'Stops this instance. Its worker will start a replacement.';
   stopButton.addEventListener('click', async () => {
     stoppingInstances.set(instance.id, instance.pid);
     stopButton.disabled = true;
@@ -167,7 +171,7 @@ function workerControl(worker) {
   button.disabled = Boolean(pending);
   button.setAttribute('aria-label', `${label} ${worker.id}`);
   button.title = action === 'stop'
-    ? 'Stops this agent and its application processes; keeps the VM running'
+    ? 'Stops this agent and its applications. The VM stays running.'
     : 'Starts the installed worker service';
   button.addEventListener('click', async () => {
     workerActions.set(worker.id, action);
@@ -177,7 +181,7 @@ function workerControl(worker) {
       await request(`/workers/${encodeURIComponent(worker.id)}/${action}`, { method: 'POST' });
       message(action === 'start'
         ? `Started the agent on ${worker.id}. Waiting for it to register.`
-        : `Stopped the agent and application processes on ${worker.id}. Its VM is still running.`);
+        : `Stopped the agent and applications on ${worker.id}. Its VM is still running.`);
     } catch (error) {
       message(error.message, true);
     } finally {
@@ -258,10 +262,13 @@ async function refresh() {
         : 'Agent has not registered.';
     }
     const ready = workers.filter(worker => worker.status === 'ready').length;
-    const stateWorkers = new Set(workers.filter(worker => worker.status === 'ready' && worker.state_address).map(worker => worker.state_address)).size;
-    document.getElementById('stateful-help').textContent = stateWorkers >= 3
-      ? 'A dictionary stored across three workers. Three workers with collections enabled are ready.'
-      : `Needs three workers with collections enabled; ${stateWorkers} ${stateWorkers === 1 ? 'is' : 'are'} ready.`;
+    const containerWorkers = workers.filter(worker => worker.status === 'ready' && worker.containers);
+    document.getElementById('container-workers').textContent = containerWorkers.length
+      ? `${containerWorkers.length} ${containerWorkers.length === 1 ? 'worker can' : 'workers can'} run containers.`
+      : 'No Linux workers with Podman are ready.';
+    const candidates = form.elements.runtime.value === 'container' ? containerWorkers : workers;
+    const stateWorkers = new Set(candidates.filter(worker => worker.status === 'ready' && worker.state_address).map(worker => worker.state_address)).size;
+    document.getElementById('stateful-help').textContent = `Needs three workers with collections enabled. ${stateWorkers} ${stateWorkers === 1 ? 'is' : 'are'} ready.`;
     const running = services.flatMap(service => service.instances).filter(instance => instance.status === 'running').length;
     document.getElementById('summary').textContent = `${ready} / ${workers.length} ready · ${running} running`;
     document.getElementById('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
@@ -276,6 +283,23 @@ async function refresh() {
 
 document.getElementById('choose-files').addEventListener('click', () => packageInput.click());
 document.getElementById('choose-folder').addEventListener('click', () => folderInput.click());
+
+function updateRuntimeFields() {
+  const container = form.elements.runtime.value === 'container';
+  const processFields = document.getElementById('process-fields');
+  const containerFields = document.getElementById('container-fields');
+  processFields.hidden = processFields.disabled = container;
+  containerFields.hidden = containerFields.disabled = !container;
+  document.getElementById('port-label').textContent = container ? 'Container port' : 'Starting port';
+  document.getElementById('port-help').textContent = container
+    ? 'The port your app listens on inside the container. Workers publish it on an available port.'
+    : 'Each instance gets an available port on its worker, starting here.';
+  imageArgs.disabled = !imageCommand.value.trim();
+}
+
+for (const radio of form.elements.runtime) radio.addEventListener('change', updateRuntimeFields);
+imageCommand.addEventListener('input', updateRuntimeFields);
+updateRuntimeFields();
 
 function showSelection() {
   const files = folderInput.files.length ? folderInput.files : packageInput.files;
@@ -345,7 +369,8 @@ updateStateFields();
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const button = document.getElementById('create-button');
-  const files = folderInput.files.length ? folderInput.files : packageInput.files;
+  const container = form.elements.runtime.value === 'container';
+  const files = container ? imageInput.files : (folderInput.files.length ? folderInput.files : packageInput.files);
   button.disabled = true;
   button.textContent = files.length ? 'Uploading…' : 'Creating…';
   const fields = new FormData(form);
@@ -358,14 +383,20 @@ form.addEventListener('submit', async event => {
     service.partitioning = partitioningInput.value;
     service.partitions = partitioningInput.value === 'hash' ? Number(partitionsInput.value) : 1;
   }
-  const args = fields.get('args').split(/\r?\n/).filter(argument => argument.trim() !== '');
+  const args = (fields.get('args') || '').split(/\r?\n/).filter(argument => argument.trim() !== '');
   if (args.length) service.args = args;
   try {
     if (files.length) {
-      const uploaded = await request('/packages', {
-        method: 'POST', body: uploadBody(files, service.command),
-      });
-      service.package = uploaded.id;
+      let body;
+      if (container) {
+        body = new FormData();
+        body.append('file', files[0], encodeURIComponent(files[0].name));
+      } else {
+        body = uploadBody(files, service.command);
+      }
+      const uploaded = await request('/packages', { method: 'POST', body });
+      if (container) service.image = uploaded.id;
+      else service.package = uploaded.id;
       button.textContent = 'Creating…';
     }
     await request('/services', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(service) });

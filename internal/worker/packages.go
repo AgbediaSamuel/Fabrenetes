@@ -1,18 +1,22 @@
 package worker
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"fabrenetes/internal/api"
 )
 
 type packageStore struct {
@@ -28,7 +32,7 @@ type preparation struct {
 }
 
 func (s *packageStore) prepare(ctx context.Context, id string) (string, error) {
-	archive, err := s.archive(ctx, id)
+	source, err := s.fetch(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -41,7 +45,7 @@ func (s *packageStore) prepare(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = extractPackage(ctx, archive, directory)
+	err = copyPackage(ctx, source, directory)
 	if err != nil {
 		os.RemoveAll(directory)
 		return "", err
@@ -49,7 +53,7 @@ func (s *packageStore) prepare(ctx context.Context, id string) (string, error) {
 	return directory, nil
 }
 
-func (s *packageStore) archive(ctx context.Context, id string) (string, error) {
+func (s *packageStore) fetch(ctx context.Context, id string) (string, error) {
 	digest, err := hex.DecodeString(id)
 	if err != nil || len(digest) != sha256.Size || strings.ToLower(id) != id {
 		return "", fmt.Errorf("invalid package ID %q", id)
@@ -65,100 +69,140 @@ func (s *packageStore) archive(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	archive := filepath.Join(directory, id+".zip")
-	_, err = os.Stat(archive)
+	cache := filepath.Join(directory, id)
+	_, err = os.Stat(cache)
 	if err == nil {
-		return archive, nil
+		return cache, nil
 	}
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/packages/"+id, nil)
+
+	endpoint := s.baseURL + "/packages/" + id
+	response, err := s.get(ctx, endpoint)
 	if err != nil {
 		return "", err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(data)
+	if hex.EncodeToString(hash[:]) != id {
+		return "", errors.New("downloaded manifest does not match its checksum")
+	}
+	var entries []api.PackageEntry
+	err = json.Unmarshal(data, &entries)
+	if err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(directory, "download-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	for _, entry := range entries {
+		if !api.ValidPackagePath(entry.Path) {
+			return "", fmt.Errorf("unsupported package path %q", entry.Path)
+		}
+		target := filepath.Join(staging, filepath.FromSlash(entry.Path))
+		if entry.Directory {
+			err = os.MkdirAll(target, 0700)
+		} else {
+			path := url.URL{Path: entry.Path}
+			err = s.downloadFile(ctx, endpoint+"/files/"+path.EscapedPath(), target, entry)
+		}
+		if err != nil {
+			return "", fmt.Errorf("prepare %q: %w", entry.Path, err)
+		}
+	}
+	err = os.Rename(staging, cache)
+	if err != nil {
+		return "", err
+	}
+	return cache, nil
+}
+
+func (s *packageStore) get(ctx context.Context, endpoint string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
 	}
 	response, err := s.client.Do(request)
 	if err != nil {
-		return "", fmt.Errorf("download package: %w", err)
+		return nil, fmt.Errorf("download package: %w", err)
 	}
-	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download package: HTTP %d", response.StatusCode)
+		response.Body.Close()
+		return nil, fmt.Errorf("download package: HTTP %d", response.StatusCode)
 	}
-	file, err := os.CreateTemp(directory, "download-")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(file, hash), response.Body)
-	if err != nil {
-		return "", fmt.Errorf("download package: %w", err)
-	}
-	err = file.Close()
-	if err != nil {
-		return "", err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != id {
-		return "", errors.New("downloaded package does not match its checksum")
-	}
-	err = os.Rename(file.Name(), archive)
-	if err != nil {
-		return "", err
-	}
-	return archive, nil
+	return response, nil
 }
 
-func extractPackage(ctx context.Context, archive, directory string) error {
-	reader, err := zip.OpenReader(archive)
+func (s *packageStore) downloadFile(ctx context.Context, endpoint, target string, entry api.PackageEntry) error {
+	response, err := s.get(ctx, endpoint)
 	if err != nil {
-		return fmt.Errorf("open package: %w", err)
+		return err
 	}
-	defer reader.Close()
-	for _, file := range reader.File {
-		if !filepath.IsLocal(file.Name) || (!file.Mode().IsRegular() && !file.Mode().IsDir()) {
-			return fmt.Errorf("unsupported package path %q", file.Name)
-		}
+	defer response.Body.Close()
+	mode := os.FileMode(0600)
+	if entry.Executable {
+		mode = 0700
 	}
-	for _, file := range reader.File {
-		err = ctx.Err()
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(directory, file.Name)
-		if file.Mode().IsDir() {
-			err = os.MkdirAll(target, 0700)
-		} else {
-			err = extractFile(ctx, file, target)
-		}
-		if err != nil {
-			return fmt.Errorf("extract %q: %w", file.Name, err)
-		}
+	hash := sha256.New()
+	err = writePackageFile(ctx, target, io.TeeReader(response.Body, hash), mode)
+	if err != nil {
+		return err
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != entry.SHA256 {
+		return errors.New("downloaded file does not match its checksum")
 	}
 	return nil
 }
 
-func extractFile(ctx context.Context, entry *zip.File, target string) error {
+func copyPackage(ctx context.Context, source, directory string) error {
+	root := os.DirFS(source)
+	return fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		err = ctx.Err()
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(directory, filepath.FromSlash(path))
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0700)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		file, err := root.Open(path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return writePackageFile(ctx, target, file, info.Mode().Perm())
+	})
+}
+
+func writePackageFile(ctx context.Context, target string, source io.Reader, mode os.FileMode) error {
 	err := os.MkdirAll(filepath.Dir(target), 0700)
 	if err != nil {
 		return err
 	}
-	source, err := entry.Open()
+	file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	defer source.Close()
-	file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, entry.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	defer file.Close()
 	_, err = io.Copy(file, packageReader{ctx: ctx, reader: source})
+	closeErr := file.Close()
 	if err != nil {
 		return err
 	}
-	return file.Close()
+	return closeErr
 }
 
 type packageReader struct {

@@ -63,15 +63,23 @@
         <form id="create-form">
           <label for="name">Service name</label>
           <input id="name" name="name" placeholder="clock-one" required autocomplete="off">
-          <div class="field-heading">
-            <label for="package-file">Application package</label>
+          <fieldset class="upload-field">
+            <legend>Application files (optional)</legend>
+            <button id="choose-files" class="file-choice" type="button">Choose files</button>
+            <button id="choose-folder" class="file-choice" type="button">Choose folder</button>
             <button id="clear-package" class="file-clear" type="button" hidden>Clear</button>
-          </div>
-          <input id="package-file" name="package" type="file" accept=".zip,application/zip" aria-describedby="package-help">
-          <p id="package-help" class="help">Optional ZIP containing the application, dependencies, and any required runtime.</p>
+            <input id="package-file" type="file" multiple hidden>
+            <input id="package-folder" type="file" webkitdirectory multiple hidden>
+            <p id="package-selection" class="help" role="status"></p>
+            <details id="package-permissions" hidden>
+              <summary>Additional executables</summary>
+              <label for="executable-paths">Other programs the app runs (one relative path per line)</label>
+              <textarea id="executable-paths" rows="2" placeholder="bin/helper" spellcheck="false"></textarea>
+            </details>
+          </fieldset>
           <label for="command">Command</label>
           <input id="command" name="command" value="clock" required autocomplete="off" spellcheck="false" aria-describedby="command-help">
-          <p id="command-help" class="help">For uploaded apps, use a path inside the ZIP, such as ./runtime/node.</p>
+          <p id="command-help" class="help">Use a worker command or an uploaded program such as ./clock.</p>
           <label for="args">Arguments (optional)</label>
           <textarea id="args" name="args" rows="2" placeholder="server.js" spellcheck="false" aria-describedby="args-help"></textarea>
           <p id="args-help" class="help">One argument per line.</p>

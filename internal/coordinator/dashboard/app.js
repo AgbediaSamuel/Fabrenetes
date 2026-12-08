@@ -4,7 +4,9 @@ const connectionError = document.getElementById('connection-error');
 const actionMessage = document.getElementById('action-message');
 const form = document.getElementById('create-form');
 const packageInput = document.getElementById('package-file');
+const folderInput = document.getElementById('package-folder');
 const clearPackage = document.getElementById('clear-package');
+const executablePaths = document.getElementById('executable-paths');
 const statefulInput = document.getElementById('stateful');
 const partitioningInput = document.getElementById('partitioning');
 const partitionsInput = document.getElementById('partitions');
@@ -272,14 +274,50 @@ async function refresh() {
   }
 }
 
-packageInput.addEventListener('change', () => {
-  clearPackage.hidden = !packageInput.files.length;
-});
+document.getElementById('choose-files').addEventListener('click', () => packageInput.click());
+document.getElementById('choose-folder').addEventListener('click', () => folderInput.click());
+
+function showSelection() {
+  const files = folderInput.files.length ? folderInput.files : packageInput.files;
+  let selection = Array.from(files).slice(0, 3).map(file => file.name).join(', ');
+  if (folderInput.files.length) selection = files[0].webkitRelativePath.split('/')[0];
+  if (files.length > 3 || folderInput.files.length) {
+    selection += ' (' + files.length + (files.length === 1 ? ' file)' : ' files)');
+  }
+  document.getElementById('package-selection').textContent = selection;
+  document.getElementById('package-permissions').hidden = !files.length;
+  executablePaths.value = '';
+  clearPackage.hidden = !files.length;
+}
+
+for (const input of [packageInput, folderInput]) {
+  input.addEventListener('change', () => {
+    if (input.files.length) {
+      const otherInput = input === packageInput ? folderInput : packageInput;
+      otherInput.value = '';
+    }
+    showSelection();
+  });
+}
 
 clearPackage.addEventListener('click', () => {
   packageInput.value = '';
-  clearPackage.hidden = true;
+  folderInput.value = '';
+  showSelection();
 });
+
+function uploadBody(files, command) {
+  const body = new FormData();
+  const helpers = new Set(executablePaths.value.split(/\r?\n/).filter(Boolean).map(path => path.replace(/^\.\//, '')));
+  for (const file of files) {
+    const path = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+    const helper = helpers.delete(path);
+    const executable = helper || (command.includes('/') && command.replace(/^\.\//, '') === path);
+    body.append(executable ? 'executable' : 'file', file, encodeURIComponent(path));
+  }
+  if (helpers.size) throw new Error('Choose the file named in Additional executables: ' + [...helpers][0]);
+  return body;
+}
 
 function updateStateFields() {
   const stateful = statefulInput.checked;
@@ -307,9 +345,9 @@ updateStateFields();
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const button = document.getElementById('create-button');
-  const packageFile = packageInput.files[0];
+  const files = folderInput.files.length ? folderInput.files : packageInput.files;
   button.disabled = true;
-  button.textContent = packageFile ? 'Uploading…' : 'Creating…';
+  button.textContent = files.length ? 'Uploading…' : 'Creating…';
   const fields = new FormData(form);
   const service = {
     name: fields.get('name'), command: fields.get('command'),
@@ -323,9 +361,9 @@ form.addEventListener('submit', async event => {
   const args = fields.get('args').split(/\r?\n/).filter(argument => argument.trim() !== '');
   if (args.length) service.args = args;
   try {
-    if (packageFile) {
+    if (files.length) {
       const uploaded = await request('/packages', {
-        method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: packageFile,
+        method: 'POST', body: uploadBody(files, service.command),
       });
       service.package = uploaded.id;
       button.textContent = 'Creating…';

@@ -24,7 +24,14 @@ func createService(ctx context.Context, args []string) error {
 	name := flags.String("name", "", "service name (required)")
 	replicas := flags.Int("replicas", 1, "number of processes to run")
 	port := flags.Int("port", 0, "starting port; each worker picks an available port per instance")
-	packageFile := flags.String("package", "", "ZIP containing the application, dependencies, and optional runtime")
+	var packagePaths []string
+	flags.Func("package", "application file or directory to upload (repeat for multiple files)", func(path string) error {
+		if path == "" {
+			return errors.New("package path is required")
+		}
+		packagePaths = append(packagePaths, path)
+		return nil
+	})
 	stateful := flags.Bool("stateful", false, "give the service a replicated dictionary on three workers")
 	partitioning := flags.String("partitioning", "none", "dictionary layout: none or hash (stateful services only)")
 	partitions := flags.Int("partitions", 1, "fixed number of dictionary partitions (stateful services only)")
@@ -83,8 +90,8 @@ func createService(ctx context.Context, args []string) error {
 		spec.Partitioning = *partitioning
 		spec.Partitions = *partitions
 	}
-	if *packageFile != "" {
-		spec.Package, err = uploadPackage(ctx, *address, *packageFile)
+	if len(packagePaths) > 0 {
+		spec.Package, err = uploadPackage(ctx, *address, packagePaths)
 		if err != nil {
 			return err
 		}

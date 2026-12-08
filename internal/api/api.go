@@ -2,6 +2,7 @@ package api
 
 import (
 	"hash/fnv"
+	"io/fs"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,17 @@ type StateMember struct {
 
 type Package struct {
 	ID string `json:"id"`
+}
+
+type PackageEntry struct {
+	Path       string `json:"path"`
+	Executable bool   `json:"executable,omitempty"`
+	Directory  bool   `json:"directory,omitempty"`
+	SHA256     string `json:"sha256,omitempty"`
+}
+
+func ValidPackagePath(path string) bool {
+	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\\x00")
 }
 
 type InstanceStatus struct {

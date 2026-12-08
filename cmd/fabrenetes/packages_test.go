@@ -1,12 +1,12 @@
 package main
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,26 +25,26 @@ func TestCreateUploadsPackageAndKeepsLaunchArguments(t *testing.T) {
 	server := httptest.NewServer(cluster.Handler())
 	defer server.Close()
 	t.Setenv("coordinator_url", server.URL)
-	var buffer bytes.Buffer
-	archive := zip.NewWriter(&buffer)
-	file, err := archive.Create("server.js")
+	folder := t.TempDir()
+	err = os.Mkdir(filepath.Join(folder, "runtime"), 0700)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = io.WriteString(file, "console.log('clock')")
+	err = os.WriteFile(filepath.Join(folder, "runtime", "node"), []byte("executable contents"), 0700)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = archive.Close()
+	err = os.Mkdir(filepath.Join(folder, "empty"), 0700)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "clock package.zip")
-	err = os.WriteFile(path, buffer.Bytes(), 0600)
+	scriptName := "horloge #1 %é.js"
+	script := filepath.Join(t.TempDir(), scriptName)
+	err = os.WriteFile(script, []byte("console.log('clock')"), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = run(context.Background(), []string{"create", "--name", "clock", "--package", path, "--replicas", "2", "./runtime/node", "server.js", "argument with spaces"})
+	err = run(context.Background(), []string{"create", "--name", "clock", "--package", folder, "--package", script, "--replicas", "2", "./runtime/node", scriptName, "argument with spaces"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestCreateUploadsPackageAndKeepsLaunchArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := response.Services[0]
-	if service.Package == "" || service.Command != "./runtime/node" || service.Replicas != 2 || len(service.Args) != 2 || service.Args[1] != "argument with spaces" {
+	if service.Package == "" || service.Command != "./runtime/node" || service.Replicas != 2 || len(service.Args) != 2 || service.Args[0] != scriptName || service.Args[1] != "argument with spaces" {
 		t.Fatalf("unexpected package service: %+v", service)
 	}
 	download, err := http.Get(server.URL + "/packages/" + service.Package)
@@ -62,8 +62,25 @@ func TestCreateUploadsPackageAndKeepsLaunchArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer download.Body.Close()
-	data, err := io.ReadAll(download.Body)
-	if err != nil || !bytes.Equal(data, buffer.Bytes()) {
-		t.Fatalf("uploaded package bytes differ: %v", err)
+	var entries []api.PackageEntry
+	err = json.NewDecoder(download.Body).Decode(&entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]api.PackageEntry)
+	for _, entry := range entries {
+		files[entry.Path] = entry
+	}
+	if !files["empty"].Directory || !files["runtime/node"].Executable || files[scriptName].Executable {
+		t.Fatalf("unexpected upload entries: %+v", entries)
+	}
+	file, err := http.Get(server.URL + "/packages/" + service.Package + "/files/" + url.PathEscape(scriptName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Body.Close()
+	data, err := io.ReadAll(file.Body)
+	if err != nil || string(data) != "console.log('clock')" {
+		t.Fatalf("uploaded script: %s, error: %v", data, err)
 	}
 }

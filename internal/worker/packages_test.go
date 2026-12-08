@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -21,6 +20,87 @@ import (
 	"fabrenetes/internal/api"
 )
 
+func TestRawPackageUsesPrivateWorkingCopies(t *testing.T) {
+	payload := []byte("original")
+	path := "sub dir/test#1%2F?.js"
+	mux := http.NewServeMux()
+	id := serveManifest(t, mux,
+		api.PackageEntry{Path: "empty", Directory: true},
+		api.PackageEntry{Path: path, Executable: true, SHA256: packageID(payload)},
+	)
+	mux.HandleFunc("GET /packages/{id}/files/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("path") != path {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(payload)
+	})
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		mux.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
+	first, err := store.prepare(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(first, path)
+	info, err := os.Stat(file)
+	if err != nil || info.Mode()&0100 == 0 {
+		t.Fatalf("missing executable: %v, %v", info, err)
+	}
+	info, err = os.Stat(filepath.Join(first, "empty"))
+	if err != nil || !info.IsDir() {
+		t.Fatalf("missing empty directory: %v, %v", info, err)
+	}
+	err = os.WriteFile(file, []byte("changed"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := &packageStore{baseURL: server.URL, dir: store.dir, client: server.Client()}
+	second, err := restarted.prepare(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(second, path))
+	if err != nil || !bytes.Equal(got, payload) || downloads.Load() != 2 {
+		t.Fatalf("fresh instance did not use the original cached files: %q, %d requests, %v", got, downloads.Load(), err)
+	}
+}
+
+func TestFailedRawDownloadCanBeRetried(t *testing.T) {
+	payload := []byte("ready")
+	mux := http.NewServeMux()
+	id := serveManifest(t, mux, api.PackageEntry{Path: "run", SHA256: packageID(payload)})
+	var valid atomic.Bool
+	mux.HandleFunc("GET /packages/{id}/files/run", func(w http.ResponseWriter, r *http.Request) {
+		if valid.Load() {
+			w.Write(payload)
+			return
+		}
+		w.Write([]byte("partial"))
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
+	_, err := store.prepare(context.Background(), id)
+	if err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("accepted damaged file: %v", err)
+	}
+	files, err := os.ReadDir(filepath.Join(store.dir, "packages"))
+	if err != nil || len(files) != 0 {
+		t.Fatalf("left partial cache: %v, %v", files, err)
+	}
+	valid.Store(true)
+	_, err = store.prepare(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPackagedRuntimeUsesPrivateDirectoriesAndRestarts(t *testing.T) {
 	t.Setenv("test_process", "1")
 	executable, err := os.Executable()
@@ -31,18 +111,22 @@ func TestPackagedRuntimeUsesPrivateDirectoriesAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	archive := makePackage(t,
-		packageEntry{name: "runtime/runner", mode: 0755, data: runtime},
-		packageEntry{name: "initial.txt", mode: 0644, data: []byte("original")},
+	initial := []byte("original")
+	mux := http.NewServeMux()
+	id := serveManifest(t, mux,
+		api.PackageEntry{Path: "runtime/runner", Executable: true, SHA256: packageID(runtime)},
+		api.PackageEntry{Path: "initial.txt", SHA256: packageID(initial)},
 	)
-	id := packageID(archive)
+	mux.HandleFunc("GET /packages/{id}/files/runtime/runner", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(runtime)
+	})
+	mux.HandleFunc("GET /packages/{id}/files/initial.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(initial)
+	})
 	var downloads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/packages/"+id {
-			t.Errorf("unexpected package path: %s", r.URL.Path)
-		}
 		downloads.Add(1)
-		w.Write(archive)
+		mux.ServeHTTP(w, r)
 	}))
 	defer server.Close()
 	store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
@@ -91,8 +175,8 @@ func TestPackagedRuntimeUsesPrivateDirectoriesAndRestarts(t *testing.T) {
 	if after[0].PID == before[0].PID || after[0].Restarts != 1 || after[1].PID != before[1].PID {
 		t.Fatalf("package recovery affected the wrong process: %+v", after)
 	}
-	if children.instances[first.ID].directory != firstDir || downloads.Load() != 1 {
-		t.Fatalf("restart unpacked or downloaded the package again: directory=%q downloads=%d", children.instances[first.ID].directory, downloads.Load())
+	if children.instances[first.ID].directory != firstDir || downloads.Load() != 3 {
+		t.Fatalf("restart prepared the package again: directory=%q downloads=%d", children.instances[first.ID].directory, downloads.Load())
 	}
 	changed, err := os.ReadFile(filepath.Join(firstDir, "initial.txt"))
 	if err != nil || string(changed) != "changed" {
@@ -108,22 +192,22 @@ func TestPackagedRuntimeUsesPrivateDirectoriesAndRestarts(t *testing.T) {
 	if !os.IsNotExist(err) {
 		t.Fatalf("deleting the service left its working directory: %v", err)
 	}
-	_, err = os.Stat(filepath.Join(store.dir, "packages", id+".zip"))
+	_, err = os.Stat(filepath.Join(store.dir, "packages", id))
 	if err != nil {
 		t.Fatalf("deleting an instance removed the reusable package: %v", err)
 	}
 }
 
 func TestPackageDownloadKeepsHeartbeatsAndCancelsOnDeletion(t *testing.T) {
-	archive := makePackage(t, packageEntry{name: "run", mode: 0755, data: []byte("#!/bin/sh\nexit 0\n")})
-	id := packageID(archive)
+	script := []byte("#!/bin/sh\nexit 0\n")
+	mux := http.NewServeMux()
+	id := serveManifest(t, mux, api.PackageEntry{Path: "run", Executable: true, SHA256: packageID(script)})
 	assignment := api.Assignment{ID: "instance-a", Service: "demo", Package: id, Command: "./run"}
 	var desired atomic.Bool
 	desired.Store(true)
 	started := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
 	reports := make(chan []api.InstanceStatus, 128)
-	mux := http.NewServeMux()
 	mux.HandleFunc("POST /workers", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusCreated, api.Worker{SessionID: "session-a"})
 	})
@@ -143,9 +227,8 @@ func TestPackageDownloadKeepsHeartbeatsAndCancelsOnDeletion(t *testing.T) {
 		default:
 		}
 	})
-	mux.HandleFunc("GET /packages/{id}", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write(archive[:len(archive)/2])
+	mux.HandleFunc("GET /packages/{id}/files/run", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(script[:len(script)/2])
 		w.(http.Flusher).Flush()
 		started <- struct{}{}
 		<-r.Context().Done()
@@ -192,39 +275,29 @@ func TestPackageDownloadKeepsHeartbeatsAndCancelsOnDeletion(t *testing.T) {
 	})
 }
 
-func TestPackagePreparationRejectsUnsafeOrCorruptFiles(t *testing.T) {
-	for _, entry := range []packageEntry{
-		{name: "../escaped", mode: 0644, data: []byte("escape")},
-		{name: "/escaped", mode: 0644, data: []byte("escape")},
-		{name: "link", mode: os.ModeSymlink | 0777, data: []byte("../escaped")},
-		{name: "pipe", mode: os.ModeNamedPipe | 0600},
-	} {
-		t.Run(entry.name, func(t *testing.T) {
-			archive := makePackage(t, entry)
-			testInvalidPackage(t, archive, packageID(archive), "unsupported package path")
+func TestPackagePreparationRejectsInvalidManifest(t *testing.T) {
+	for _, path := range []string{"../escaped", "/escaped"} {
+		t.Run(path, func(t *testing.T) {
+			manifest, err := json.Marshal([]api.PackageEntry{{Path: path, Directory: true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			testInvalidPackage(t, manifest, packageID(manifest), "unsupported package path")
 		})
 	}
 	t.Run("wrong checksum", func(t *testing.T) {
-		archive := makePackage(t, packageEntry{name: "file", mode: 0644, data: []byte("file")})
-		testInvalidPackage(t, archive, strings.Repeat("0", sha256.Size*2), "checksum")
-	})
-	t.Run("corrupt file", func(t *testing.T) {
-		archive := makePackage(t, packageEntry{name: "file", mode: 0644, data: []byte("original-payload")})
-		index := bytes.Index(archive, []byte("original-payload"))
-		if index < 0 {
-			t.Fatal("test archive did not contain stored payload")
-		}
-		archive[index] = 'x'
-		testInvalidPackage(t, archive, packageID(archive), "checksum")
+		testInvalidPackage(t, []byte("[]"), strings.Repeat("0", sha256.Size*2), "checksum")
 	})
 }
 
 func TestRemovingReadyPackageNeverLaunchesIt(t *testing.T) {
-	archive := makePackage(t, packageEntry{name: "run", mode: 0755, data: []byte("#!/bin/sh\nexit 0\n")})
-	id := packageID(archive)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(archive)
-	}))
+	script := []byte("#!/bin/sh\nexit 0\n")
+	mux := http.NewServeMux()
+	id := serveManifest(t, mux, api.PackageEntry{Path: "run", Executable: true, SHA256: packageID(script)})
+	mux.HandleFunc("GET /packages/{id}/files/run", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(script)
+	})
+	server := httptest.NewServer(mux)
 	defer server.Close()
 	store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
 	children := processes{instances: make(map[string]*process), ctx: context.Background(), packages: store}
@@ -246,10 +319,10 @@ func TestRemovingReadyPackageNeverLaunchesIt(t *testing.T) {
 	}
 }
 
-func testInvalidPackage(t *testing.T, archive []byte, id, message string) {
+func testInvalidPackage(t *testing.T, manifest []byte, id, message string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(archive)
+		w.Write(manifest)
 	}))
 	defer server.Close()
 	store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
@@ -265,43 +338,24 @@ func testInvalidPackage(t *testing.T, archive []byte, id, message string) {
 	if status.PID != 0 || !strings.Contains(status.Error, message) {
 		t.Fatalf("invalid package was accepted: %+v", status)
 	}
-	entries, _ := os.ReadDir(filepath.Join(store.dir, "instances"))
-	if len(entries) != 0 {
-		t.Fatalf("invalid package left partially extracted files: %v", entries)
-	}
-	_, err := os.Stat(filepath.Join(store.dir, "escaped"))
-	if !os.IsNotExist(err) {
-		t.Fatalf("package wrote outside its instance directory: %v", err)
+	entries, err := os.ReadDir(filepath.Join(store.dir, "packages"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("invalid package left files in the package cache: %v, %v", entries, err)
 	}
 }
 
-type packageEntry struct {
-	name string
-	mode os.FileMode
-	data []byte
-}
-
-func makePackage(t *testing.T, entries ...packageEntry) []byte {
+func serveManifest(t *testing.T, mux *http.ServeMux, entries ...api.PackageEntry) string {
 	t.Helper()
-	var buffer bytes.Buffer
-	writer := zip.NewWriter(&buffer)
-	for _, entry := range entries {
-		header := &zip.FileHeader{Name: entry.name, Method: zip.Store}
-		header.SetMode(entry.mode)
-		file, err := writer.CreateHeader(header)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = file.Write(entry.data)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := writer.Close()
+	manifest, err := json.Marshal(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return buffer.Bytes()
+	id := packageID(manifest)
+	mux.HandleFunc("GET /packages/"+id, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(manifest)
+	})
+	return id
 }
 
 func packageID(data []byte) string {

@@ -497,39 +497,61 @@ input[type="checkbox"]:focus-visible {
   outline-offset: 3px;
 }
 
-input[type="file"] {
-  padding: 8px;
-  font-size: 12px;
+.upload-field {
+  min-width: 0;
+  margin: 17px 0 0;
+  padding: 0;
+  border: 0;
 }
 
-input[type="file"]::file-selector-button {
-  margin-right: 9px;
+.upload-field legend {
+  margin-bottom: 7px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.file-choice {
   border: 1px solid #d5dae1;
   border-radius: 4px;
-  padding: 5px 8px;
-  background: #f7f8fa;
+  padding: 7px 10px;
+  background: white;
   color: #454e61;
-  font: inherit;
+  font-size: 13px;
 }
 
-.field-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+.upload-field details {
+  margin-top: 8px;
+  color: #454e61;
+  font-size: 13px;
+}
+
+.upload-field summary {
+  cursor: pointer;
+}
+
+#package-selection {
+  overflow-wrap: anywhere;
+}
+
+#package-selection:empty {
+  display: none;
 }
 
 .file-clear {
   border: 0;
-  padding: 3px 0;
+  padding: 6px;
   background: transparent;
   color: #697386;
   font-size: 12px;
 }
 
-.file-clear:hover {
-  color: #30313d;
-  text-decoration: underline;
+.file-choice:hover, .file-clear:hover {
+  background: #f7f8fa;
+}
+
+.file-choice:active, .file-clear:active {
+  background: #e6e8eb;
 }
 
 .help {

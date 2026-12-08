@@ -48,6 +48,7 @@ func (s *Coordinator) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /packages", s.uploadPackage)
 	mux.HandleFunc("GET /packages/{id}", s.downloadPackage)
+	mux.HandleFunc("GET /packages/{id}/files/{path...}", s.downloadPackageFile)
 	mux.HandleFunc("POST /workers", s.register)
 	mux.HandleFunc("POST /workers/{id}/heartbeat", s.heartbeat)
 	mux.HandleFunc("POST /workers/{id}/start", s.startWorker)

@@ -87,15 +87,17 @@ You can also pass `--coordinator <url>` to a single command. `--listen` chooses 
 
 ## Upload an application
 
-You can upload a ZIP containing the application, its dependencies, and its runtime. For example, a package could contain `runtime/node` and `server.js` at its root:
+Pass a file or folder directly to `--package`. For example, if your `clock-app` folder contains `runtime/node` and `server.js`, run:
 
 ```sh
-fabrenetes create --name clock --package clock.zip --port 9001 --replicas 2 ./runtime/node server.js
+fabrenetes create --name clock --package ./clock-app --port 9001 --replicas 2 ./runtime/node server.js
 ```
 
-Workers download the package and run the command from a separate directory for each copy. The command and arguments use paths relative to the ZIP's root. The runtime must match the workers' operating system and processor, and executable files must keep their executable permissions. ZIPs currently support regular files and directories, without symbolic links.
+For a single executable named `clock`, use `--package ./clock` and the command `./clock`. You can repeat `--package` to select several files. A selected file keeps its name, and a selected folder contributes its contents. Include the dependencies your application needs and build executables for the workers' operating system and processor.
 
-The dashboard has the same upload option, with one argument per line. Instances show `preparing` while their files are downloaded and unpacked; status updates continue during that work. Process restarts reuse the prepared files. Deleting a service removes its instance directories; these files are not managed persistent state.
+In the dashboard, choose files or a folder and enter the same command. The CLI preserves which files are executable. In the dashboard, a relative command such as `./runtime/node` marks that file executable. If the app starts other uploaded programs, list their paths under **Additional executables**.
+
+The coordinator stores the files individually. Each worker downloads them and starts each copy in its own directory. A process restart reuses that directory. Deleting the service removes its working directories.
 
 ## A service with stored data
 
@@ -147,7 +149,7 @@ The `coordinator` and `worker` commands run those programs. Other commands call 
 
 Workers register at `POST /workers` and send updates to `POST /workers/{id}/heartbeat`. The reply tells them what to run. The dashboard shares this API; see [server.go](internal/coordinator/server.go).
 
-Package uploads use `POST /packages`; workers download them through `GET /packages/{id}`.
+The CLI and dashboard send files to `POST /packages` as multipart form data. Workers get the file list from `GET /packages/{id}` and each file from `GET /packages/{id}/files/{path}`.
 
 Requests to `/apps/{name}/...` are forwarded to that application's matching path. For example, `/apps/notes/value?key=message` reaches `/value?key=message`. Responses include `Fabrenetes-Worker` and `Fabrenetes-Instance` headers so you can see which copy handled a request.
 
@@ -162,7 +164,7 @@ To follow the code, start here:
 1. [cmd/fabrenetes/main.go](cmd/fabrenetes/main.go) handles commands; [services.go](cmd/fabrenetes/services.go) sends service requests.
 2. [internal/api/api.go](internal/api/api.go) defines the messages they send.
 3. [internal/coordinator/server.go](internal/coordinator/server.go) receives requests; [services.go](internal/coordinator/services.go) chooses where applications run; [routing.go](internal/coordinator/routing.go) balances application requests. [vms.go](internal/coordinator/vms.go) handles VM commands.
-4. [internal/worker/worker.go](internal/worker/worker.go) receives assignments; [packages.go](internal/worker/packages.go) downloads and unpacks applications; [processes.go](internal/worker/processes.go) starts and restarts them; [ports.go](internal/worker/ports.go) chooses ports.
+4. [internal/worker/worker.go](internal/worker/worker.go) receives assignments; [packages.go](internal/worker/packages.go) downloads application files; [processes.go](internal/worker/processes.go) starts and restarts them; [ports.go](internal/worker/ports.go) chooses ports.
 5. [collections/dictionary.go](collections/dictionary.go) is the application client; [internal/state/](internal/state/) stores and replicates dictionaries; [internal/coordinator/state.go](internal/coordinator/state.go) saves service definitions and chooses stateful workers.
 
 The other folders are:

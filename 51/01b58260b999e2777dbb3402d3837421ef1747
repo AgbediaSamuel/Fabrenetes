@@ -1,0 +1,19 @@
+deploy/fabrenetes-worker.service
+  s_42497d430f6009::t_817d099bc9b0ba 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5101b58260b999e2777dbb3402d3837421ef1747",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

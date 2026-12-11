@@ -14,7 +14,7 @@ import (
 
 type process struct {
 	assignment api.Assignment
-	command    *exec.Cmd
+	killGroup  func() error
 	done       chan error
 	status     api.InstanceStatus
 	restart    bool
@@ -207,21 +207,47 @@ func (p *processes) start(child *process) {
 }
 
 func (p *process) startProcess(env []string) error {
+	reader, lifetime, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	// Closing the last writer, including on worker death, stops this native process group.
+	guard := exec.Command("/bin/sh", "-c", "trap '' HUP INT TERM; read -r ignored; kill -KILL 0")
+	guard.Stdin = reader
+	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = guard.Start()
+	reader.Close()
+	if err != nil {
+		lifetime.Close()
+		return err
+	}
+
+	killGroup := sync.OnceValue(func() error {
+		err := syscall.Kill(-guard.Process.Pid, syscall.SIGKILL)
+		lifetime.Close()
+		guard.Wait()
+		return err
+	})
 	command := exec.Command(p.assignment.Command, p.assignment.Args...)
 	command.Dir = p.directory
 	command.Env = append(os.Environ(), env...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err := command.Start()
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: guard.Process.Pid}
+	err = command.Start()
 	if err != nil {
+		killGroup()
 		return err
 	}
-	p.command = command
+	p.killGroup = killGroup
 	p.status.PID = command.Process.Pid
 	done := make(chan error, 1)
 	p.done = done
-	go func() { done <- command.Wait() }()
+	go func() {
+		err := command.Wait()
+		killGroup()
+		done <- err
+	}()
 	return nil
 }
 
@@ -230,7 +256,7 @@ func (p *process) kill() error {
 		_, err := podman(context.Background(), "kill", p.container)
 		return err
 	}
-	return syscall.Kill(-p.command.Process.Pid, syscall.SIGKILL)
+	return p.killGroup()
 }
 
 func (p *process) stop() error {
@@ -240,14 +266,14 @@ func (p *process) stop() error {
 			return err
 		}
 		p.container = ""
-	} else if p.command != nil {
-		_ = p.kill()
+	} else if p.killGroup != nil {
+		p.killGroup()
+		p.killGroup = nil
 	}
 	if p.done != nil {
 		<-p.done
 		p.done = nil
 	}
-	p.command = nil
 	return nil
 }
 

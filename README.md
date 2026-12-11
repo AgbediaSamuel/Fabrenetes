@@ -10,6 +10,8 @@ A service describes the process or container to run and how many copies it needs
 
 New copies go to the available worker with the fewest assigned copies. A worker gives each copy its own port and restarts a crashed application. If a worker stops sending heartbeats, the coordinator can move its stateless copies to another available worker. A disconnected worker might still be running its old copy. When it reconnects, it stops that copy.
 
+If the agent itself dies, its native applications and children in their process groups stop. On macOS and Linux a small `/bin/sh` process waits on a pipe from the agent and stops the group when that pipe closes. The dashboard shows the application's own PID.
+
 Stateful services also get a dictionary that Fabrenetes stores on three different workers. Applications use it through an HTTP API or the Go client in [collections/](collections/).
 
 Each service has an address under `/apps/<name>/`. The coordinator forwards requests to its running copies in turn, using the worker's IP and the port it reports. Failed requests are returned to the caller rather than sent again to another copy.

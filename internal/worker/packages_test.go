@@ -101,6 +101,57 @@ func TestFailedRawDownloadCanBeRetried(t *testing.T) {
 	}
 }
 
+func TestAssignmentRetriesTemporaryDownloadFailures(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+	}{
+		{"unavailable", http.StatusServiceUnavailable},
+		{"interrupted body", http.StatusOK},
+		{"missing", http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			assignment := testAssignment(t)
+			assignment.Package = serveManifest(t, mux, api.PackageEntry{Path: "empty", Directory: true})
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 1 {
+					if test.status == http.StatusOK {
+						w.Header().Set("Content-Length", "16")
+					}
+					w.WriteHeader(test.status)
+					return
+				}
+				mux.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			store := &packageStore{baseURL: server.URL, dir: t.TempDir(), client: server.Client()}
+			children := processes{instances: make(map[string]*process), ctx: context.Background(), packages: store}
+			defer children.stop()
+			work := []api.Assignment{assignment}
+			if test.status == http.StatusNotFound {
+				waitFor(t, func() bool {
+					children.apply(work)
+					return children.status()[0].Status == "failed"
+				})
+				children.apply(work)
+				if children.instances[assignment.ID].preparing != nil || requests.Load() != 1 {
+					t.Fatal("retried a missing package")
+				}
+				return
+			}
+			waitFor(t, func() bool {
+				children.apply(work)
+				return children.status()[0].Status == "running"
+			})
+			if requests.Load() != 2 {
+				t.Fatalf("got %d manifest requests, want two", requests.Load())
+			}
+		})
+	}
+}
+
 func TestPackagedRuntimeUsesPrivateDirectoriesAndRestarts(t *testing.T) {
 	t.Setenv("test_process", "1")
 	executable, err := os.Executable()

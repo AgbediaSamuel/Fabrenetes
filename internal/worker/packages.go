@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +33,16 @@ type preparation struct {
 	directory string
 	image     string
 	err       error
+}
+
+func retryableDownload(err error) bool {
+	var responseErr *responseError
+	if errors.As(err, &responseErr) {
+		return responseErr.retryable()
+	}
+	var requestErr *url.Error
+	var connectionErr *net.OpError
+	return errors.As(err, &requestErr) || errors.As(err, &connectionErr) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (s *packageStore) prepare(ctx context.Context, id string) (string, error) {
@@ -138,7 +149,7 @@ func (s *packageStore) get(ctx context.Context, endpoint string) (*http.Response
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
-		return nil, fmt.Errorf("download package: HTTP %d", response.StatusCode)
+		return nil, &responseError{code: response.StatusCode, message: "package download failed"}
 	}
 	return response, nil
 }

@@ -275,23 +275,24 @@ func (s *Coordinator) placeInstances(services map[string]api.Service) bool {
 	return changed
 }
 
-func (s *Coordinator) assignments(workerID string) []api.Assignment {
+func (s *Coordinator) assignmentsFor(workerID string) []api.Assignment {
 	assignments := make([]api.Assignment, 0)
 	for _, service := range s.services {
 		for _, instance := range service.Instances {
-			if instance.WorkerID == workerID {
-				assignments = append(assignments, api.Assignment{
-					ID:      instance.ID,
-					Service: service.Name,
-					Command: service.Command,
-					Args:    service.Args,
-					Package: service.Package,
-					Image:   service.Image,
-					Port:    service.Port,
-					StopID:  instance.StopID,
-					State:   service.State,
-				})
+			if instance.WorkerID != workerID {
+				continue
 			}
+			assignments = append(assignments, api.Assignment{
+				ID:      instance.ID,
+				Service: service.Name,
+				Command: service.Command,
+				Args:    service.Args,
+				Package: service.Package,
+				Image:   service.Image,
+				Port:    service.Port,
+				StopID:  instance.StopID,
+				State:   service.State,
+			})
 		}
 	}
 	sort.Slice(assignments, func(i, j int) bool { return assignments[i].ID < assignments[j].ID })

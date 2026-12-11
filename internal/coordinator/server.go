@@ -84,12 +84,11 @@ func (s *Coordinator) register(w http.ResponseWriter, r *http.Request) {
 		if service.State == nil {
 			continue
 		}
-		for _, member := range service.State.Members {
-			if member.ID == request.ID && member.Address != request.StateAddress {
-				s.mu.Unlock()
-				writeError(w, http.StatusConflict, "worker state address must match its existing state group membership")
-				return
-			}
+		address := service.State.MemberAddress(request.ID)
+		if address != "" && address != request.StateAddress {
+			s.mu.Unlock()
+			writeError(w, http.StatusConflict, "worker state address must match its existing state group membership")
+			return
 		}
 	}
 	worker := api.Worker{
@@ -181,18 +180,15 @@ func (s *Coordinator) heartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seen[report.ID] = true
+		if instance != nil {
+			instance.InstanceStatus = report
+		}
 	}
 	err := s.validateStateReports(worker.ID, request.State)
 	if err != nil {
 		s.mu.Unlock()
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	for _, report := range request.Instances {
-		instance := instances[report.ID]
-		if instance != nil {
-			instance.InstanceStatus = report
-		}
 	}
 	previous := worker
 	worker.LastSeen = s.now().UTC()
@@ -206,7 +202,7 @@ func (s *Coordinator) heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.stateReports[worker.ID] = append([]api.StateStatus(nil), request.State...)
-	assignments := s.assignments(worker.ID)
+	assignments := s.assignmentsFor(worker.ID)
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, api.HeartbeatResponse{Assignments: assignments})
 }

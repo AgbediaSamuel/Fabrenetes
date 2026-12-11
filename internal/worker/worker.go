@@ -133,7 +133,7 @@ func Run(ctx context.Context, config Config) error {
 				if responseErr.code == http.StatusConflict {
 					return fmt.Errorf("worker %q session was replaced: %w", config.ID, err)
 				}
-				if responseErr.code < 500 && responseErr.code != http.StatusRequestTimeout && responseErr.code != http.StatusTooManyRequests {
+				if !responseErr.retryable() {
 					return fmt.Errorf("coordinator rejected worker %q: %w", config.ID, err)
 				}
 			}
@@ -205,6 +205,10 @@ type responseError struct {
 
 func (err *responseError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", err.code, err.message)
+}
+
+func (err *responseError) retryable() bool {
+	return err.code >= 500 || err.code == http.StatusRequestTimeout || err.code == http.StatusTooManyRequests
 }
 
 func post(ctx context.Context, client *http.Client, endpoint string, body any, expectedStatus int, result any) error {

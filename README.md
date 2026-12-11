@@ -8,13 +8,15 @@ This is an ongoing project for Minerva University's Distributed Systems Tutorial
 
 A service describes the process or container to run and how many copies it needs. The coordinator chooses workers for those copies. Worker agents start the applications on their machines and report their status.
 
-New copies go to the available worker with the fewest assigned copies. A worker gives each copy its own port and restarts a crashed application. If a worker stops sending heartbeats, the coordinator can move its stateless copies to another available worker. A disconnected worker might still be running its old copy. When it reconnects, it stops that copy.
+New copies go to the available worker with the fewest assigned copies. If the service requests a port, the worker picks an available one for each copy.
+
+By default, workers send a heartbeat about once a second. After five seconds without one, the coordinator can assign a stateless replacement to another worker with a new instance ID. If only the connection broke, the original process can still be running. The next successful heartbeat reply tells the returning worker **every instance it should run**. The worker compares that list with its local instances and stops any whose IDs are missing. That's how two requested clocks can briefly become three and then return to two.
 
 If the agent itself dies, its native applications and children in their process groups stop. On macOS and Linux a small `/bin/sh` process waits on a pipe from the agent and stops the group when that pipe closes. The dashboard shows the application's own PID.
 
 Stateful services also get a dictionary that Fabrenetes stores on three different workers. Applications use it through an HTTP API or the Go client in [collections/](collections/).
 
-Each service has an address under `/apps/<name>/`. The coordinator forwards requests to its running copies in turn, using the worker's IP and the port it reports. Failed requests are returned to the caller rather than sent again to another copy.
+For HTTP services, `/apps/<name>/` forwards each request to a running copy in turn using the worker's IP and reported port. If that request fails, the caller receives the error.
 
 ## Try it locally
 
@@ -85,7 +87,7 @@ Use `--package` once per file or folder. A file keeps its name and a folder cont
 
 The CLI preserves executable permissions. In the dashboard, choose files or a folder and enter the same command. List any other programs the app needs to start under **Additional executables**.
 
-Each worker downloads the files from the coordinator and starts each copy in its own directory. Restarting reuses that directory and deleting the service removes it.
+Each worker downloads the files from the coordinator and starts each copy in its own directory. If a download is interrupted, the worker tries again on a later heartbeat while the copy is still assigned to it. An application restart on the same running agent reuses its directory. A replacement on another worker starts with fresh files from the package.
 
 ## Run a container
 

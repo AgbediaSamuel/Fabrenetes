@@ -64,14 +64,15 @@ func (p *processes) apply(assignments []api.Assignment) {
 		desired[assignment.ID] = true
 	}
 	for id, child := range p.instances {
-		if !desired[id] {
-			err := child.remove()
-			if err != nil {
-				fmt.Printf("Could not remove instance %s: %v\n", id, err)
-				continue
-			}
-			delete(p.instances, id)
+		if desired[id] {
+			continue
 		}
+		err := child.remove()
+		if err != nil {
+			fmt.Printf("Could not remove instance %s: %v\n", id, err)
+			continue
+		}
+		delete(p.instances, id)
 	}
 	for _, assignment := range assignments {
 		child := p.instances[assignment.ID]
@@ -86,43 +87,46 @@ func (p *processes) apply(assignments []api.Assignment) {
 			} else {
 				p.prepare(child)
 			}
-		} else {
-			if child.preparing != nil {
-				select {
-				case result := <-child.preparing:
-					child.preparing = nil
-					child.cancel()
-					child.cancel = nil
-					if result.err != nil {
-						child.status.Status = "failed"
-						child.status.Error = result.err.Error()
-					} else {
-						child.directory = result.directory
-						child.image = result.image
-						p.start(child)
+			continue
+		}
+		if child.preparing != nil {
+			select {
+			case result := <-child.preparing:
+				child.preparing = nil
+				child.cancel()
+				child.cancel = nil
+				if result.err != nil {
+					child.status.Status = "failed"
+					child.status.Error = result.err.Error()
+					if retryableDownload(result.err) {
+						p.prepare(child)
 					}
-				default:
+				} else {
+					child.directory = result.directory
+					child.image = result.image
+					p.start(child)
 				}
+			default:
 			}
-			if assignment.StopID != child.assignment.StopID {
-				if child.done != nil {
-					err := child.kill()
-					if err != nil && err != syscall.ESRCH {
-						fmt.Printf("Could not stop %s instance %s: %v\n", assignment.Service, assignment.ID, err)
-						continue
-					}
-				}
-				child.assignment.StopID = assignment.StopID
-			}
-			if child.restart {
-				err := child.stop()
-				if err != nil {
-					child.status.Error = err.Error()
+		}
+		if assignment.StopID != child.assignment.StopID {
+			if child.done != nil {
+				err := child.kill()
+				if err != nil && err != syscall.ESRCH {
+					fmt.Printf("Could not stop %s instance %s: %v\n", assignment.Service, assignment.ID, err)
 					continue
 				}
-				child.status.Restarts++
-				p.start(child)
 			}
+			child.assignment.StopID = assignment.StopID
+		}
+		if child.restart {
+			err := child.stop()
+			if err != nil {
+				child.status.Error = err.Error()
+				continue
+			}
+			child.status.Restarts++
+			p.start(child)
 		}
 	}
 }

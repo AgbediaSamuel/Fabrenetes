@@ -1,0 +1,24 @@
+README.md
+  s_42497d430f6009::t_5bdad5855a7817 188-195,197-201,204
+  s_42497d430f6009::t_69ab3a9790edc6 11,19,22-23,35,54,58,61,64,226-228
+  s_42497d430f6009::t_818f3ac09449f5 196,206-213,215-222
+  s_42497d430f6009::t_1dd2c6fcf09932 214
+  s_42497d430f6009::t_d268dbbd62b946 202-203,205
+  s_42497d430f6009::t_66f176db8a061f 72,82,84,86,100,131,133,137,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45e4b81c48cb547aebba4c5e74bff287f07a30c6",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

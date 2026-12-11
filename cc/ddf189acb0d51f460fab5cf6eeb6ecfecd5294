@@ -1,0 +1,48 @@
+internal/state/crisis_network_test.go
+  s_42497d430f6009::t_868c5e86e208a9 1-16,19-40,42-55,58-60,65-66,68-73,80-83,85-93
+  s_42497d430f6009::t_c556be98afb856 17-18,41,56-57,61-64,67,74-79,84
+internal/state/manager.go
+  s_42497d430f6009::t_27ffd5924dd9b2 34,60,207
+internal/state/transport.go
+  s_42497d430f6009::t_27ffd5924dd9b2 5,19,74-76
+internal/state/crisis_test.go
+  s_42497d430f6009::t_c556be98afb856 10,33,76-120,122-132,157,201
+  s_42497d430f6009::t_25fdf634d23fea 16-17,37,39-45,47,49-50,53-56,58,60-61,64,68-69,72-73,163,170-171,173-176,206
+  s_42497d430f6009::t_a8f87f2bad0997 22,25-26,28,142,147-148,150,168,172
+  s_42497d430f6009::t_88b8c07b32ca46 156,158-160
+  s_42497d430f6009::t_4a6c9de193f15d 1-9,11-15,18-21,23-24,27,29-32,34-36,38,46,48,51-52,57,59,62-63,65-67,70-71,74-75,121,133-134,136-141,143-146,149,151-155,161-162,164-167,169,177-200,202-205,207-208
+  s_42497d430f6009::t_e97a41a8075200 135
+internal/state/manager_test.go
+  s_42497d430f6009::t_27ffd5924dd9b2 27,118-122,126,168-169
+  s_62d675bc74331d::t_022977d037c349 170
+demo/quorum.py
+  s_42497d430f6009::t_5c58b7093abbc0 79
+  s_42497d430f6009::t_0695153945d6f9 11,25-26,113,118
+  s_42497d430f6009::t_3548af1392ebb6 1-10,12-24,27-78,80-112,114-117,119
+internal/state/combined_crisis_test.go
+  s_42497d430f6009::t_50b5fc5e65dd90 1-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ccddf189acb0d51f460fab5cf6eeb6ecfecd5294",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    },
+    "s_62d675bc74331d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23623-1a4c-74f3-86fa-38921bd6742c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

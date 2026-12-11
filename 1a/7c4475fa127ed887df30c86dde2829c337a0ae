@@ -1,0 +1,23 @@
+README.md
+  s_42497d430f6009::t_454c5b8f6488f7 13-14
+internal/worker/agent_crash_test.go
+  s_42497d430f6009::t_f2416c169831ec 1-131
+internal/worker/processes.go
+  s_42497d430f6009::t_8299489976543d 17,210-230,236-237,239,242,246-250,259,269-271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a7c4475fa127ed887df30c86dde2829c337a0ae",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

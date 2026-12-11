@@ -1,0 +1,27 @@
+internal/api/api.go
+  s_42497d430f6009::t_1af3eef83b14a3 60-68
+cmd/fabrenetes/services.go
+  s_42497d430f6009::t_a45c05e6cdb326 49-50,52,61-62,117
+cmd/fabrenetes/main.go
+  s_42497d430f6009::t_1af3eef83b14a3 171
+internal/state/http.go
+  s_42497d430f6009::t_1af3eef83b14a3 106
+internal/coordinator/state_status.go
+  s_42497d430f6009::t_1af3eef83b14a3 35-37,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28219ab9f47c42298e71fdcd86b8243ee75c672c",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

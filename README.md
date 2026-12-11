@@ -8,7 +8,7 @@ This is an ongoing project for Minerva University's Distributed Systems Tutorial
 
 A service describes the process or container to run and how many copies it needs. The coordinator chooses workers for those copies. Worker agents start the applications on their machines and report their status.
 
-New copies go to the available worker with the fewest assigned copies. Workers can allocate separate ports and restart crashed applications while communicating with the coordinator.
+New copies go to the available worker with the fewest assigned copies. A worker gives each copy its own port and restarts a crashed application. If a worker stops sending heartbeats, the coordinator can move its stateless copies to another available worker. A disconnected worker might still be running its old copy. When it reconnects, it stops that copy.
 
 Stateful services also get a dictionary that Fabrenetes stores on three different workers. Applications use it through an HTTP API or the Go client in [collections/](collections/).
 
@@ -16,9 +16,11 @@ Each service has an address under `/apps/<name>/`. The coordinator forwards requ
 
 ## Try it locally
 
-You need Go 1.24 or newer and Node.js. First, install the command from the repository root:
+You need Go 1.24 or newer and Node.js for the clock example. To get the code and install the command:
 
 ```sh
+git clone https://github.com/AgbediaSamuel/Fabrenetes.git
+cd Fabrenetes
 GOBIN="$HOME/.local/bin" go install ./cmd/fabrenetes
 ```
 
@@ -30,7 +32,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 `PATH` tells your shell where to find commands. You can now call `fabrenetes` from any directory.
 
-This example runs one worker on your own machine. Open three terminals. Keep the worker terminal in the repository root so it can find `./demo/clock`; the other two can be anywhere.
+Open three terminals on your computer. Use the repository root in the third terminal so you can upload the clock.
 
 The coordinator listens at `http://127.0.0.1:8080` by default. The worker and terminal commands connect there automatically, so this example needs no extra configuration.
 
@@ -49,21 +51,17 @@ fabrenetes worker --id local
 Terminal 3 — create and inspect an application:
 
 ```sh
-fabrenetes create --name clock --port 9001 ./demo/clock
+fabrenetes create --name clock --package ./demo/clock --port 9001 ./clock
 fabrenetes services
 ```
 
-Application paths are resolved on the worker, from the directory where it started. An absolute application path also works; installing the CLI does not install the clock application on other machines.
-
-Once the clock shows `running`, request its time endpoint. If port 9001 was occupied, use the port shown by `services` instead.
+Once the clock shows `running`, ask for the time through the service address. The response includes the worker and process ID.
 
 ```sh
-curl http://127.0.0.1:9001/time
+curl http://127.0.0.1:8080/apps/clock/time
 ```
 
-You can also use `http://127.0.0.1:8080/apps/clock/time`, which keeps the same address as application ports change.
-
-Open the [dashboard](http://127.0.0.1:8080/) and click **Stop instance**. The worker starts a replacement: its process ID changes and the restart count increases.
+Open the [dashboard](http://127.0.0.1:8080/) and click **Stop instance**. Wait for the restart count to increase, then ask for the time again. The service address stays the same and the process ID changes. To reach a copy directly, use the worker IP and port shown in the dashboard.
 
 When finished, remove the application, then use Ctrl-C in the worker and coordinator terminals:
 
@@ -71,19 +69,7 @@ When finished, remove the application, then use Ctrl-C in the worker and coordin
 fabrenetes delete clock
 ```
 
-The coordinator address can be a different port on the same computer or an address on another machine. For example, to use port 8081 locally, start the coordinator with:
-
-```sh
-fabrenetes coordinator --listen 127.0.0.1:8081
-```
-
-Then set the optional `coordinator_url` in the worker and CLI terminals so they connect to that address:
-
-```sh
-export coordinator_url=http://127.0.0.1:8081
-```
-
-You can also pass `--coordinator <url>` to a single command. `--listen` chooses where the coordinator listens; `coordinator_url` chooses where workers and CLI commands connect.
+To use a different port on the same computer, start `fabrenetes coordinator --listen 127.0.0.1:8081` and run `export coordinator_url=http://127.0.0.1:8081` in the worker and CLI terminals. You can also use an address on another machine or pass `--coordinator <url>` to a single command.
 
 ## Upload an application
 
@@ -93,11 +79,11 @@ Pass a file or folder directly to `--package`. For example, if your `clock-app` 
 fabrenetes create --name clock --package ./clock-app --port 9001 --replicas 2 ./runtime/node server.js
 ```
 
-For a single executable named `clock`, use `--package ./clock` and the command `./clock`. You can repeat `--package` to select several files. A selected file keeps its name, and a selected folder contributes its contents. Include the dependencies your application needs and build executables for the workers' operating system and processor.
+Use `--package` once per file or folder. A file keeps its name and a folder contributes its contents. Include any runtime missing from the workers and build executables for their operating system and processor.
 
-In the dashboard, choose files or a folder and enter the same command. The CLI preserves which files are executable. In the dashboard, a relative command such as `./runtime/node` marks that file executable. If the app starts other uploaded programs, list their paths under **Additional executables**.
+The CLI preserves executable permissions. In the dashboard, choose files or a folder and enter the same command. List any other programs the app needs to start under **Additional executables**.
 
-The coordinator stores the files individually. Each worker downloads them and starts each copy in its own directory. A process restart reuses that directory. Deleting the service removes its working directories.
+Each worker downloads the files from the coordinator and starts each copy in its own directory. Restarting reuses that directory and deleting the service removes it.
 
 ## Run a container
 
@@ -111,7 +97,7 @@ fabrenetes create --name clock-container --image /tmp/clock.tar --port 9001 --re
 
 You can also upload an image saved with `docker save`. In the dashboard, choose **Container** and select the file. Fabrenetes uses the command in the image unless you enter another one. For an HTTP app, enter the port it listens on inside the container. Each worker publishes that port on an available port of its own.
 
-Start two Linux workers with Podman installed to see the clock run on both. Call `curl http://127.0.0.1:8080/apps/clock-container/time` a few times and look at the worker ID in each response. Click **Stop instance** to replace one of the containers.
+With two Linux workers running Podman, call `curl http://127.0.0.1:8080/apps/clock-container/time` a few times and watch the worker ID change.
 
 Use `--stateful` to give a container service its own dictionary. This needs three workers with Podman and collections enabled. Install `slirp4netns` alongside Podman when the containers connect to a worker's dictionary through its loopback address.
 
@@ -142,15 +128,15 @@ curl -X PUT -H 'Content-Type: application/json' -d '"hello"' 'http://127.0.0.1:8
 curl 'http://127.0.0.1:8080/apps/notes/value?key=message'
 ```
 
-Choose `--partitioning none` for one partition, or `--partitioning hash --partitions <count>` to divide keys into a fixed number of partitions. The hash of a key always chooses the same partition. Each partition has its own replicated log and leader; all partitions currently use the service's same three workers. The strategy and count stay fixed after creation. Omitting these flags gives one partition.
+The default is one partition. With `--partitioning hash --partitions <count>`, each key hashes to a fixed partition. Each partition has its own log and leader on the same three workers. The choice stays fixed after creation.
 
-The copies share the dictionary, so the value can be read through another copy's port. Stopping an application and letting it restart keeps its data. Stopping one worker leaves two that can continue after choosing a leader. Restart that worker with the same ID, state address, and data directory to let it catch up. Three workers on one computer demonstrate the protocol; separate machines are needed to survive losing a whole computer.
+Try reading through a different copy's port or restarting an application. Its data stays in the dictionary. To bring back a stopped dictionary member, use the same worker ID, state address and data directory. Running the workers on separate machines lets the dictionary survive losing a whole machine.
 
 Fabrenetes passes each application a local `state_url`. The Go client reads it with `collections.New("")`; other languages can use `GET`, `PUT`, and `DELETE` at `${state_url}/values?key=...`. `PUT` takes a JSON body, `GET` returns that JSON or 404 for a missing key, and `DELETE` removes the key. Operations affect one key at a time; there are no transactions yet. A failed or timed-out write may still have committed, so the client does not automatically retry it.
 
-For workers in VMs, listen on an address other workers can reach, such as `--state-listen 0.0.0.0:9101 --state-address 192.168.2.9:9101`. The state address is that worker's own host and port. All three addresses must be reachable from the other workers. These settings can also come from the optional `state_listen` and `state_address` environment variables, including in the worker's Linux environment file.
+In VMs, use each worker’s reachable IP, for example `--state-listen 0.0.0.0:9101 --state-address 192.168.2.9:9101`. The corresponding environment variables are `state_listen` and `state_address`.
 
-Service definitions are saved by the coordinator. Worker data is stored separately from application files and survives agent restarts. Both commands accept `--data-dir` to choose where their data goes; otherwise they use the operating system's application configuration directory. Deleting a service stops its applications and closes its dictionary, but retains the dictionary files on disk. Creating a service with the same name creates a fresh dictionary.
+The coordinator saves service definitions. Workers keep dictionary data separately from application files. Both accept `--data-dir` and default to the OS application configuration directory. Deleting a service leaves its dictionary files on disk. A new service with the same name gets a fresh dictionary.
 
 ## CLI and API
 
@@ -199,8 +185,44 @@ go test -race ./...
 go vet ./...
 ```
 
-The tests cover worker registration, application placement, package delivery, process recovery, port allocation, VM commands, request balancing, and partitioned dictionary recovery. The race check looks for unsafe access to shared data; `go vet` checks for likely Go mistakes.
+To see how Fabrenetes handles an unreachable worker, run:
+
+```sh
+go test ./internal/worker -run '^TestClockFailoverAfterHeartbeatLoss$' -count=1 -v
+```
+
+This runs the clock with three local worker agents and blocks one agent's heartbeats while its application stays alive. It checks which workers answer after replacement, then reconnects the original worker and checks that its old process stops. The clock test needs Node.js. The separate `TestPartitionedServiceWorkflow` test takes the coordinator offline, writes through a worker directly and checks the data through the original service address after restart.
+
+### Test the dictionary under failure
+
+To combine a process crash, a network partition and dropped and delayed client messages in one run:
+
+```sh
+go test ./internal/state -run '^TestDictionaryCombinedCrisis$' -count=1 -v -args -crisis-seed=17 -crisis-clients=12
+```
+
+The test kills the elected dictionary leader and cuts the connection between the two surviving replicas. While clients keep writing, some requests are dropped before delivery and others are delayed. Both survivors must refuse reads and writes without a majority. Once the link is restored, the test overwrites a value, deletes another and restarts the killed member from its disk. It compares all three dictionaries locally and checks every acknowledged client write. Writes without a success response have an unknown outcome.
+
+Run the crisis test locally with three dictionary replicas and clients writing throughout the run:
+
+```sh
+go test ./internal/state -run '^TestDictionaryCrisis$' -count=1 -v -args -crisis-seed=42 -crisis-rounds=3 -crisis-clients=12
+```
+
+Each round cuts one replica off from its peers and checks that the connected pair can still write. It then stops one member of the pair and checks that neither remaining replica can confirm a write alone. The test reconnects the pair, restarts the third replica from disk, and checks every confirmed client write against the local data on all three replicas. A write that timed out may still have committed.
+
+The output shows which workers were affected and how long it took to confirm a write after connectivity changed. Change the client count to increase the load. The seed controls the client values and how the test picks workers. Elections run on real clocks, so the leader and exact timing can vary between runs with the same seed. Add `| tee crisis.txt` to keep a run.
+
+For a demo on three dedicated VMs, deploy the [example dictionary](examples/dictionary/) with a single partition and configure the coordinator to control those workers with `--worker-vms`. Then run:
+
+```sh
+python3 demo/quorum.py notes
+```
+
+Replace `notes` with the service name. The script uses the same stop and start actions as the dashboard. It stops the leader, writes through the surviving pair, stops another worker, and checks that the remaining worker returns HTTP 503. It brings the agents back and reads the last confirmed value through the service URL.
 
 ## Current limits
 
-Containers run on Linux workers with Podman. An unreachable worker's applications are not automatically moved elsewhere. Dictionaries use a fixed group of three workers and need two available workers to serve requests. Changing that group, moving partitions between worker groups, and transactions are future work. Replication uses [HashiCorp Raft](https://github.com/hashicorp/raft). The coordinator is the single entry point for balanced requests.
+**Coordinator failure.** There is one coordinator. While it is down, already-running applications can still answer at their worker addresses, and dictionary members can still communicate. The dashboard, service addresses and new placements are unavailable. Restart the coordinator with the same data directory and address to load its service definitions and let the workers report back. There is no standby coordinator.
+
+**Stateful placement.** A dictionary stays on its original three workers. Two must be available and able to communicate to confirm a read or write. A returning member catches up from the replicated log or a snapshot. Permanent loss of two members requires a recovery plan outside Fabrenetes. Changing group membership, moving partitions between groups and multi-key transactions are future work. Replication uses [HashiCorp Raft](https://github.com/hashicorp/raft).

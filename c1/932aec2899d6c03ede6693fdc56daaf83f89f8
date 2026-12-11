@@ -1,0 +1,44 @@
+internal/worker/failover_test.go
+  s_42497d430f6009::t_26ecaf4902781f 1-116
+internal/coordinator/server.go
+  s_42497d430f6009::t_0eadeecd5e4c21 20-21,107-109,130
+  s_42497d430f6009::t_70c4def1637b22 119-124,126-128,201-206
+internal/coordinator/state.go
+  s_42497d430f6009::t_0eadeecd5e4c21 45,95,102-103
+  s_42497d430f6009::t_70c4def1637b22 13,94
+internal/coordinator/vms.go
+  s_42497d430f6009::t_7a3e0ecb636c38 63,75,77,84-92
+  s_42497d430f6009::t_70c4def1637b22 76,78-79
+  s_42497d430f6009::t_955e2cdfa9c66b 93-94
+internal/coordinator/failover_test.go
+  s_42497d430f6009::t_b11b2316c0b645 67
+  s_42497d430f6009::t_706f92818fbef3 129,133
+  s_42497d430f6009::t_0e060e3ed315e3 123-128,130-132,134-139
+  s_42497d430f6009::t_bfa07ca7ec9ffc 1-66,68-122,140-141
+internal/coordinator/containers_test.go
+  s_42497d430f6009::t_49cfbf65d64960 69,76-77,79-81,83-86
+  s_42497d430f6009::t_706f92818fbef3 70-75,78,82
+internal/worker/workflow_test.go
+  s_42497d430f6009::t_6b146152222566 88-89,94,254-266,271-277,288
+internal/coordinator/services.go
+  s_42497d430f6009::t_187dcd6fce05ee 59,93-96,268
+  s_42497d430f6009::t_70c4def1637b22 80,200-211,248,267
+  s_42497d430f6009::t_0eadeecd5e4c21 249-252,269
+  s_42497d430f6009::t_7a3e0ecb636c38 225,228-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1932aec2899d6c03ede6693fdc56daaf83f89f8",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

@@ -24,6 +24,7 @@ type testNode struct {
 	address   string
 	manager   *Manager
 	server    *httptest.Server
+	configure func(*Manager)
 }
 
 func TestDictionaryReplicationAndRecovery(t *testing.T) {
@@ -115,9 +116,14 @@ func TestIsolatedLeaderCannotAcknowledgeOrRead(t *testing.T) {
 
 func startCluster(t *testing.T, ids ...string) ([]*testNode, []api.StateGroup) {
 	t.Helper()
+	return startClusterWith(t, nil, ids...)
+}
+
+func startClusterWith(t *testing.T, configure func(*Manager), ids ...string) ([]*testNode, []api.StateGroup) {
+	t.Helper()
 	nodes := make([]*testNode, 3)
 	for i := range nodes {
-		nodes[i] = &testNode{id: fmt.Sprintf("worker-%d", i), directory: filepath.Join(t.TempDir(), "state")}
+		nodes[i] = &testNode{id: fmt.Sprintf("worker-%d", i), directory: filepath.Join(t.TempDir(), "state"), configure: configure}
 		startTestNode(t, nodes[i])
 	}
 	t.Cleanup(func() {
@@ -158,6 +164,9 @@ func startTestNode(t *testing.T, node *testNode) {
 	if err != nil {
 		server.Listener.Close()
 		t.Fatal(err)
+	}
+	if node.configure != nil {
+		node.configure(manager)
 	}
 	server.Config.Handler = manager.Handler()
 	server.Start()

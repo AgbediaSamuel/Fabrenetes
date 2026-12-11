@@ -2,6 +2,7 @@ package state
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 type stream struct {
 	address     string
 	groupID     string
+	dial        func(context.Context, string, string) (net.Conn, error)
 	connections chan net.Conn
 	done        chan struct{}
 	once        sync.Once
@@ -69,7 +71,9 @@ func (s *stream) track(connection net.Conn) (net.Conn, error) {
 }
 
 func (s *stream) Dial(address raft.ServerAddress, timeout time.Duration) (net.Conn, error) {
-	connection, err := net.DialTimeout("tcp", string(address), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	connection, err := s.dial(ctx, "tcp", string(address))
 	if err != nil {
 		return nil, err
 	}

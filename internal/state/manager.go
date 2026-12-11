@@ -31,6 +31,7 @@ type Manager struct {
 	groups       map[string]*replica
 	dictionaries map[string]api.StateGroup
 	client       *http.Client
+	dial         func(context.Context, string, string) (net.Conn, error)
 	closed       bool
 }
 
@@ -56,6 +57,7 @@ func New(workerID, directory, advertisedAddress string) (*Manager, error) {
 	return &Manager{
 		workerID: workerID, directory: directory, address: advertisedAddress,
 		groups: make(map[string]*replica), dictionaries: make(map[string]api.StateGroup), client: &http.Client{},
+		dial: (&net.Dialer{}).DialContext,
 	}, nil
 }
 
@@ -202,7 +204,7 @@ func (m *Manager) open(definition api.StateGroup, partition int) (*replica, erro
 	configuration.LocalID = raft.ServerID(m.workerID)
 	configuration.LogOutput = io.Discard
 	layer := &stream{
-		address: m.address, groupID: id,
+		address: m.address, groupID: id, dial: m.dial,
 		connections: make(chan net.Conn), done: make(chan struct{}),
 	}
 	transport := raft.NewNetworkTransport(layer, 2, 3*time.Second, io.Discard)

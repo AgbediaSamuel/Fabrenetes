@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"reflect"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -86,16 +85,13 @@ func TestWorkflowApplicationProcess(t *testing.T) {
 func TestPartitionedServiceWorkflow(t *testing.T) {
 	t.Setenv("test_workflow_process", "1")
 	directory := t.TempDir()
-	current := coordinator.New(time.Second)
+	const workerTimeout = time.Second
+	current := coordinator.New(workerTimeout)
 	err := current.ConfigureData(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var handler atomic.Value
-	handler.Store(current.Handler())
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.Load().(http.Handler).ServeHTTP(w, r)
-	}))
+	server := httptest.NewServer(current.Handler())
 	t.Cleanup(server.Close)
 	type runningWorker struct {
 		config Config
@@ -255,12 +251,30 @@ func TestPartitionedServiceWorkflow(t *testing.T) {
 		local := "http://" + workers[stopped].config.StateListen + "/state/" + created.State.ID + "/values?key=" + url.QueryEscape(key)
 		workflowValue(t, local, fmt.Sprintf(`"after-failure-%d"`, i))
 	}
-	restored := coordinator.New(time.Second)
+	server.Close()
+	_, _, _, err = workflowRequest(http.MethodGet, endpoint(keys[0]), nil)
+	if err == nil {
+		t.Fatal("service route still answered after the coordinator stopped")
+	}
+	time.Sleep(workerTimeout)
+	for i, key := range keys {
+		path := "/value?key=" + url.QueryEscape(key)
+		value := fmt.Sprintf(`"during-outage-%d"`, i)
+		workflowPut(t, fmt.Sprintf("http://127.0.0.1:%d%s", before.Instances[0].Port, path), value)
+		workflowValue(t, fmt.Sprintf("http://127.0.0.1:%d%s", before.Instances[1].Port, path), value)
+	}
+	restored := coordinator.New(workerTimeout)
 	err = restored.ConfigureData(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler.Store(restored.Handler())
+	listener, err = net.Listen("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := &httptest.Server{Listener: listener, Config: &http.Server{Handler: restored.Handler()}}
+	restarted.Start()
+	t.Cleanup(restarted.Close)
 	after := ready()
 	if !reflect.DeepEqual(before.State, after.State) {
 		t.Fatalf("coordinator restart changed the dictionary layout: before=%+v, after=%+v", before.State, after.State)
@@ -271,7 +285,7 @@ func TestPartitionedServiceWorkflow(t *testing.T) {
 		}
 	}
 	for i, key := range keys {
-		workflowValue(t, endpoint(key), fmt.Sprintf(`"after-failure-%d"`, i))
+		workflowValue(t, endpoint(key), fmt.Sprintf(`"during-outage-%d"`, i))
 	}
 	stateRequest(t, http.MethodDelete, server.URL+"/services/notes", nil, http.StatusNoContent, nil)
 	waitForState(t, "deleted workflow applications to stop", func() bool {

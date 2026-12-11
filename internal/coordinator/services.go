@@ -56,7 +56,7 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 	}
 	service := api.Service{ServiceSpec: request, Instances: make([]api.Instance, request.Replicas)}
 	for i := range service.Instances {
-		service.Instances[i].InstanceStatus = api.InstanceStatus{ID: rand.Text(), Status: "pending"}
+		service.Instances[i] = newInstance()
 	}
 	if request.Stateful {
 		workers := s.stateWorkers(request)
@@ -77,7 +77,7 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 	}
 	services := copyServices(s.services)
 	services[service.Name] = service
-	s.assignPending(services)
+	s.placeInstances(services)
 	err = s.saveServices(services)
 	if err != nil {
 		s.mu.Unlock()
@@ -88,6 +88,10 @@ func (s *Coordinator) createService(w http.ResponseWriter, r *http.Request) {
 	service = s.serviceState(s.services[service.Name])
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, service)
+}
+
+func newInstance() api.Instance {
+	return api.Instance{InstanceStatus: api.InstanceStatus{ID: rand.Text(), Status: "pending"}}
 }
 
 func validateWorkload(spec api.ServiceSpec) error {
@@ -193,7 +197,18 @@ func (s *Coordinator) serviceState(service api.Service) api.Service {
 	return service
 }
 
-func (s *Coordinator) assignPending(services map[string]api.Service) bool {
+func (s *Coordinator) updatePlacement(services map[string]api.Service) error {
+	if s.placeInstances(services) {
+		err := s.saveServices(services)
+		if err != nil {
+			return err
+		}
+	}
+	s.services = services
+	return nil
+}
+
+func (s *Coordinator) placeInstances(services map[string]api.Service) bool {
 	workers := make([]string, 0, len(s.workers))
 	now := s.now()
 	for id, worker := range s.workers {
@@ -207,16 +222,22 @@ func (s *Coordinator) assignPending(services map[string]api.Service) bool {
 	sort.Strings(workers)
 	counts := make(map[string]int)
 	names := make([]string, 0, len(services))
+	changed := false
 	for name, service := range services {
 		names = append(names, name)
-		for _, instance := range service.Instances {
+		for i := range service.Instances {
+			instance := &service.Instances[i]
+			owner, registered := s.workers[instance.WorkerID]
+			if !service.Stateful && service.Image != "" && registered && !owner.Containers {
+				*instance = newInstance()
+				changed = true
+			}
 			if instance.WorkerID != "" {
 				counts[instance.WorkerID]++
 			}
 		}
 	}
 	sort.Strings(names)
-	changed := false
 	for _, name := range names {
 		service := services[name]
 		if service.Stateful {
@@ -224,7 +245,11 @@ func (s *Coordinator) assignPending(services map[string]api.Service) bool {
 		}
 		for i := range service.Instances {
 			instance := &service.Instances[i]
-			if instance.WorkerID != "" {
+			owner := instance.WorkerID
+			if s.rejoining[owner] && now.Before(s.rejoinUntil) {
+				continue
+			}
+			if owner != "" && now.Sub(s.workers[owner].LastSeen) < s.timeout {
 				continue
 			}
 			chosen := ""
@@ -238,6 +263,9 @@ func (s *Coordinator) assignPending(services map[string]api.Service) bool {
 			}
 			if chosen == "" {
 				break
+			}
+			if owner != "" {
+				*instance = newInstance()
 			}
 			instance.WorkerID = chosen
 			counts[chosen]++

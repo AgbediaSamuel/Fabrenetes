@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"fabrenetes/internal/api"
 )
@@ -41,6 +42,7 @@ func (s *Coordinator) ConfigureData(directory string) error {
 	}
 	instances := make(map[string]bool)
 	groups := make(map[string]bool)
+	rejoining := make(map[string]bool)
 	for name, service := range services {
 		if !api.ValidName(name) || name != service.Name || service.Replicas < 1 || len(service.Instances) != service.Replicas {
 			return fmt.Errorf("invalid saved service %q", name)
@@ -89,12 +91,16 @@ func (s *Coordinator) ConfigureData(directory string) error {
 			status := "unknown"
 			if instance.WorkerID == "" {
 				status = "pending"
+			} else if !service.Stateful {
+				rejoining[instance.WorkerID] = true
 			}
 			instance.InstanceStatus = api.InstanceStatus{ID: instance.ID, Status: status}
 		}
 		services[name] = service
 	}
 	s.services = services
+	s.rejoining = rejoining
+	s.rejoinUntil = time.Time{}
 	s.dataDir = directory
 	return nil
 }

@@ -17,6 +17,8 @@ import (
 type Coordinator struct {
 	mu           sync.Mutex
 	workers      map[string]api.Worker
+	rejoining    map[string]bool
+	rejoinUntil  time.Time
 	services     map[string]api.Service
 	managedVMs   map[string]string
 	vmCommands   VMCommands
@@ -102,6 +104,9 @@ func (s *Coordinator) register(w http.ResponseWriter, r *http.Request) {
 	}
 	previous, registered := s.workers[worker.ID]
 	s.workers[worker.ID] = worker
+	if len(s.rejoining) > 0 && s.rejoinUntil.IsZero() {
+		s.rejoinUntil = worker.LastSeen.Add(s.timeout)
+	}
 	services := copyServices(s.services)
 	for _, service := range services {
 		for i := range service.Instances {
@@ -111,21 +116,18 @@ func (s *Coordinator) register(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	changed := s.assignPending(services)
-	if changed {
-		err := s.saveServices(services)
-		if err != nil {
-			if registered {
-				s.workers[worker.ID] = previous
-			} else {
-				delete(s.workers, worker.ID)
-			}
-			s.mu.Unlock()
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+	err := s.updatePlacement(services)
+	if err != nil {
+		if registered {
+			s.workers[worker.ID] = previous
+		} else {
+			delete(s.workers, worker.ID)
 		}
+		s.mu.Unlock()
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	s.services = services
+	delete(s.rejoining, worker.ID)
 	delete(s.stateReports, worker.ID)
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, worker)
@@ -196,17 +198,13 @@ func (s *Coordinator) heartbeat(w http.ResponseWriter, r *http.Request) {
 	worker.LastSeen = s.now().UTC()
 	worker.IP, _, _ = net.SplitHostPort(r.RemoteAddr)
 	s.workers[worker.ID] = worker
-	changed := s.assignPending(services)
-	if changed {
-		err := s.saveServices(services)
-		if err != nil {
-			s.workers[worker.ID] = previous
-			s.mu.Unlock()
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
+	err = s.updatePlacement(services)
+	if err != nil {
+		s.workers[worker.ID] = previous
+		s.mu.Unlock()
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	s.services = services
 	s.stateReports[worker.ID] = append([]api.StateStatus(nil), request.State...)
 	assignments := s.assignments(worker.ID)
 	s.mu.Unlock()

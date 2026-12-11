@@ -60,6 +60,7 @@ func (s *Coordinator) controlWorker(w http.ResponseWriter, r *http.Request, acti
 	s.mu.Lock()
 	ip, managed := s.managedVMs[id]
 	commands := s.vmCommands
+	session := s.workers[id].SessionID
 	s.mu.Unlock()
 	if !managed {
 		writeError(w, http.StatusNotFound, "worker is not a configured VM")
@@ -71,11 +72,24 @@ func (s *Coordinator) controlWorker(w http.ResponseWriter, r *http.Request, acti
 		return
 	}
 	if action == "stop" {
-		s.mu.Lock()
-		delete(s.workers, id)
-		s.mu.Unlock()
+		err = s.workerStopped(id, session)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "worker stopped, but could not update assignments: "+err.Error())
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Coordinator) workerStopped(id, session string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workers[id].SessionID != session {
+		return nil
+	}
+	delete(s.workers, id)
+	delete(s.rejoining, id)
+	return s.updatePlacement(copyServices(s.services))
 }
 
 func (commands VMCommands) listVMs(ctx context.Context) ([]VM, error) {

@@ -66,6 +66,24 @@ func TestContainerPlacementAndRestore(t *testing.T) {
 	if err != nil || restarted.services["clock"].Image != image || restarted.services["notes"].State == nil || restarted.services["notes"].State.ID != notes.State.ID {
 		t.Fatalf("restore container services: %+v, %v", restarted.services, err)
 	}
+	before := listServices(t, handler)[0].Instances[0]
+	members := make(map[string]string)
+	for _, instance := range notes.Instances {
+		members[instance.WorkerID] = instance.ID
+	}
+	for i, next := range []string{"c", "d", ""} {
+		id := before.WorkerID
+		worker := registerStateWorker(t, handler, id, fmt.Sprintf("localhost:%d", 9101+i))
+		assignments := heartbeatWorker(t, handler, worker, nil).Assignments
+		if len(assignments) != 1 || assignments[0].ID != members[id] || assignments[0].State == nil || assignments[0].State.ID != notes.State.ID {
+			t.Fatalf("lost container support changed fixed dictionary membership: %+v", assignments)
+		}
+		after := listServices(t, handler)[0].Instances[0]
+		if after.ID == before.ID || after.WorkerID != next || after.Status != "pending" {
+			t.Fatalf("stateless image after %s lost Podman: %+v", id, after)
+		}
+		before = after
+	}
 }
 
 func TestContainerRequiresASingleUploadedImage(t *testing.T) {

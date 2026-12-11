@@ -76,11 +76,6 @@ func TestPendingServiceAndWorkerSessionChanges(t *testing.T) {
 	if current.Status != "unreachable" || current.WorkerID != worker.ID || current.ID != assignment.ID {
 		t.Fatalf("expired worker should retain uncertain assignment: %+v", current)
 	}
-	registerWorker(t, handler, "worker-b")
-	current = listServices(t, handler)[0].Instances[0]
-	if current.WorkerID != worker.ID {
-		t.Fatalf("assignment moved away from unreachable worker: %+v", current)
-	}
 	restarted := registerWorker(t, handler, worker.ID)
 	current = listServices(t, handler)[0].Instances[0]
 	if current.Status != "unknown" || current.PID != 0 || current.ID != assignment.ID {

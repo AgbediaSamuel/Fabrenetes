@@ -32,6 +32,9 @@ func normalizePartitioning(spec *api.ServiceSpec) error {
 }
 
 func (s *Coordinator) validateStateReports(workerID string, reports []api.StateStatus) error {
+	if len(reports) == 0 {
+		return nil
+	}
 	groups := make(map[string]*api.StateGroup)
 	for _, service := range s.services {
 		if service.State != nil {
@@ -56,11 +59,7 @@ func (s *Coordinator) validateStateReports(workerID string, reports []api.StateS
 		if report.Partition >= group.PartitionCount() {
 			return errors.New("state report partition is not part of its group")
 		}
-		members := make(map[string]bool)
-		for _, member := range group.Members {
-			members[member.ID] = true
-		}
-		if !members[workerID] || (report.LeaderID != "" && !members[report.LeaderID]) {
+		if group.MemberAddress(workerID) == "" || (report.LeaderID != "" && group.MemberAddress(report.LeaderID) == "") {
 			return errors.New("state reports must belong to this worker and name a group member as leader")
 		}
 		if report.Role != "leader" && report.Role != "follower" && report.Role != "candidate" {

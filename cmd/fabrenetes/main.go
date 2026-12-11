@@ -168,7 +168,7 @@ func listWorkers(ctx context.Context, args []string) error {
 	for _, item := range result.Workers {
 		seen := "-"
 		if !item.LastSeen.IsZero() {
-			seen = item.LastSeen.UTC().Format("29 Apr 2006 15:04:05")
+			seen = item.LastSeen.UTC().Format("02 Jan 2006 15:04:05")
 		}
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", item.ID, item.IP, item.Status, seen)
 	}

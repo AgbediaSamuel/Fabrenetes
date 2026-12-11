@@ -46,14 +46,10 @@ func createService(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	supplied := make(map[string]bool)
+	flags.Visit(func(f *flag.Flag) { supplied[f.Name] = true })
 	if *stateful {
-		replicasSet := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "replicas" {
-				replicasSet = true
-			}
-		})
-		if !replicasSet {
+		if !supplied["replicas"] {
 			*replicas = 3
 		}
 		if *replicas != 3 {
@@ -62,16 +58,8 @@ func createService(ctx context.Context, args []string) error {
 		if *partitions < 1 || (*partitioning != "none" && *partitioning != "hash") || (*partitioning == "none" && *partitions != 1) {
 			return errors.New("choose partitioning none with one partition, or hash with a positive partition count")
 		}
-	} else {
-		partitionFlags := false
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "partitioning" || f.Name == "partitions" {
-				partitionFlags = true
-			}
-		})
-		if partitionFlags {
-			return errors.New("partitioning and partitions require --stateful")
-		}
+	} else if supplied["partitioning"] || supplied["partitions"] {
+		return errors.New("partitioning and partitions require --stateful")
 	}
 	if !api.ValidName(*name) || *replicas < 1 {
 		return errors.New("create requires a valid name and a positive replica count")
@@ -126,7 +114,7 @@ func createService(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Created %s with %d replicas\n", service.Name, service.Replicas)
+	fmt.Printf("Created %s\nReplicas: %d\n", service.Name, service.Replicas)
 	if service.Endpoint != "" {
 		fmt.Println("Address:", strings.TrimRight(*address, "/")+service.Endpoint)
 	}

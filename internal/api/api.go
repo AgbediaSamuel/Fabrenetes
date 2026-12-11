@@ -57,6 +57,15 @@ type StateGroup struct {
 	Partitions   int           `json:"partitions,omitempty"`
 }
 
+func (group StateGroup) MemberAddress(id string) string {
+	for _, member := range group.Members {
+		if member.ID == id {
+			return member.Address
+		}
+	}
+	return ""
+}
+
 func (group StateGroup) PartitionCount() int {
 	if group.Partitions == 0 {
 		return 1

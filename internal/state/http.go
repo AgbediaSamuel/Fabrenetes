@@ -103,13 +103,7 @@ func (m *Manager) forward(w http.ResponseWriter, request *http.Request, current 
 		writeError(w, http.StatusServiceUnavailable, "state leader is unavailable")
 		return
 	}
-	var address string
-	for _, member := range current.definition.Members {
-		if member.ID == string(leaderID) {
-			address = member.Address
-			break
-		}
-	}
+	address := current.definition.MemberAddress(string(leaderID))
 	if address == "" || address == m.address {
 		writeError(w, http.StatusServiceUnavailable, "state leader is unavailable")
 		return

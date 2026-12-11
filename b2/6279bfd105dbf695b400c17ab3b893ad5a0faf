@@ -1,0 +1,38 @@
+README.md
+  s_42497d430f6009::t_d11a542b69fbea 13
+  s_42497d430f6009::t_2a5a705452b4ff 11,19
+  s_42497d430f6009::t_3fe4755a19912e 90
+  s_42497d430f6009::t_48dc047b5c6bd8 12
+internal/coordinator/services.go
+  s_42497d430f6009::t_2a5a705452b4ff 278,282-283,285-295
+internal/worker/worker.go
+  s_42497d430f6009::t_88c23bb356d362 136,210-211
+  s_42497d430f6009::t_e0f6014329308c 212-213
+internal/worker/packages.go
+  s_42497d430f6009::t_88c23bb356d362 12,38-42,46-47,152
+  s_42497d430f6009::t_800195b249bfbf 43-45
+internal/worker/processes.go
+  s_42497d430f6009::t_3fe4755a19912e 67-73,75,90-91
+  s_42497d430f6009::t_b9493e0479e172 92-102,104-107,109,111-116,120-129
+internal/coordinator/server.go
+  s_42497d430f6009::t_3fe4755a19912e 87-91
+  s_42497d430f6009::t_2a5a705452b4ff 183-185,205
+internal/worker/packages_test.go
+  s_42497d430f6009::t_fc1b363a92b990 104-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b26279bfd105dbf695b400c17ab3b893ad5a0faf",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

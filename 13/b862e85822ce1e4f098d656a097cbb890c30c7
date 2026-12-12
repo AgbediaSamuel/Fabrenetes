@@ -1,0 +1,39 @@
+internal/state/manager_test.go
+  s_42497d430f6009::t_fab17256d48ad2 48-59,86,169
+  s_42497d430f6009::t_25b3ea85a80541 16,101-155
+  s_42497d430f6009::t_639d80b9ed3f55 156-157
+internal/state/dictionary.go
+  s_42497d430f6009::t_fbd91d9375b819 4,8,14-15,20,37,41-46,56-59,63,66
+  s_42497d430f6009::t_5cbc8c5931991f 17-19
+  s_42497d430f6009::t_6c3e54c66c9a00 60-62,64-65,67-72
+  s_42497d430f6009::t_43a2b305348fa2 73-74
+internal/state/http.go
+  s_42497d430f6009::t_92ba925b02b644 22,70-83,95-97,109-111
+  s_42497d430f6009::t_f4e1c7509d8ddd 112
+examples/dictionary/main.go
+  s_42497d430f6009::t_92ba925b02b644 13,68-83
+  s_42497d430f6009::t_ef17240473ee33 84-85
+internal/api/api.go
+  s_42497d430f6009::t_92ba925b02b644 4-5,7,122-138
+  s_42497d430f6009::t_174a305931f874 139
+collections/dictionary.go
+  s_42497d430f6009::t_fbd91d9375b819 71-90
+collections/dictionary_test.go
+  s_42497d430f6009::t_fab17256d48ad2 123-126,135-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "13b862e85822ce1e4f098d656a097cbb890c30c7",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

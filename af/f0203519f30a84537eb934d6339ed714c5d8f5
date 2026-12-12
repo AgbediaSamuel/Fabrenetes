@@ -1,0 +1,20 @@
+README.md
+  s_42497d430f6009::t_ab2c6c35045b72 9,11,15,26,57,77,80,83,106,115
+  s_42497d430f6009::t_ca14aaf48f3684 24,32,38,45,51,53,55,60,63,66-67,70,73,87,91-94,98-104,108,119,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aff0203519f30a84537eb934d6339ed714c5d8f5",
+  "prompts": {},
+  "sessions": {
+    "s_42497d430f6009": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19263-2a58-7300-ab67-76d971dda836",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Samuel Agbedia <solumide83@gmail.com>"
+    }
+  }
+}

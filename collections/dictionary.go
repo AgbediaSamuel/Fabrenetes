@@ -68,6 +68,26 @@ func (d *Dictionary) Put(ctx context.Context, key string, value any) error {
 	return nil
 }
 
+// CompareAndSwap returns false without an error if the key is missing or its value differs.
+func (d *Dictionary) CompareAndSwap(ctx context.Context, key string, expected, value any) (bool, error) {
+	body, err := json.Marshal(map[string]any{"expected": expected, "value": value})
+	if err != nil {
+		return false, err
+	}
+	body, status, err := d.request(ctx, http.MethodPatch, key, body)
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case http.StatusNoContent:
+		return true, nil
+	case http.StatusConflict:
+		return false, nil
+	default:
+		return false, responseError(body, status)
+	}
+}
+
 func (d *Dictionary) Delete(ctx context.Context, key string) error {
 	body, status, err := d.request(ctx, http.MethodDelete, key, nil)
 	if err != nil {

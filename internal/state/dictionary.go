@@ -1,18 +1,23 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"sync"
 
 	"github.com/hashicorp/raft"
 )
 
+var errValueMismatch = errors.New("key is missing or its value differs")
+
 type operation struct {
-	Method string          `json:"method"`
-	Key    string          `json:"key"`
-	Value  json.RawMessage `json:"value,omitempty"`
+	Method   string          `json:"method"`
+	Key      string          `json:"key"`
+	Value    json.RawMessage `json:"value,omitempty"`
+	Expected json.RawMessage `json:"expected,omitempty"`
 }
 
 type dictionary struct {
@@ -29,9 +34,15 @@ func (d *dictionary) Apply(entry *raft.Log) any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch change.Method {
-	case "put":
+	case "put", "compare-and-swap":
 		if !json.Valid(change.Value) {
 			return errors.New("value must be valid JSON")
+		}
+		if change.Method == "compare-and-swap" {
+			current, exists := d.values[change.Key]
+			if !exists || !equalJSON(current, change.Expected) {
+				return errValueMismatch
+			}
 		}
 		d.values[change.Key] = append(json.RawMessage(nil), change.Value...)
 	case "delete":
@@ -40,6 +51,25 @@ func (d *dictionary) Apply(entry *raft.Log) any {
 		return errors.New("unknown dictionary operation")
 	}
 	return nil
+}
+
+func equalJSON(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	decode := func(raw json.RawMessage) (any, error) {
+		var value any
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		err := decoder.Decode(&value)
+		return value, err
+	}
+	left, err := decode(a)
+	if err != nil {
+		return false
+	}
+	right, err := decode(b)
+	return err == nil && reflect.DeepEqual(left, right)
 }
 
 func (d *dictionary) get(key string) (json.RawMessage, bool) {

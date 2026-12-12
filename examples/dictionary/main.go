@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"fabrenetes/collections"
+	"fabrenetes/internal/api"
 )
 
 func main() {
@@ -60,6 +61,24 @@ func run(listen string) error {
 		err = dictionary.Put(r.Context(), r.URL.Query().Get("key"), json.RawMessage(body))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PATCH /value", func(w http.ResponseWriter, r *http.Request) {
+		change, err := api.ReadCompareAndSwap(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		key := r.URL.Query().Get("key")
+		swapped, err := dictionary.CompareAndSwap(r.Context(), key, change.Expected, change.Value)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		if !swapped {
+			w.WriteHeader(http.StatusConflict)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

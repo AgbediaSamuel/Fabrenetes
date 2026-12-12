@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"fabrenetes/collections"
 	"fabrenetes/internal/api"
 
 	"github.com/hashicorp/raft"
@@ -44,6 +45,18 @@ func TestDictionaryReplicationAndRecovery(t *testing.T) {
 	expectRequest(t, follower, groups[0].ID, http.MethodPut, "", "1", http.StatusBadRequest)
 	expectRequest(t, follower, "unknown-group", http.MethodGet, "profile", "", http.StatusServiceUnavailable)
 
+	for _, body := range []string{`{"value":1}`, `{"expected":1}`, `{}{}`, `{`} {
+		expectRequest(t, follower, groups[0].ID, http.MethodPatch, "swap", body, http.StatusBadRequest)
+	}
+	swap := `{"expected":null,"value":{"id":9007199254740993,"active":true}}`
+	expectRequest(t, follower, groups[0].ID, http.MethodPatch, "swap", swap, http.StatusConflict)
+	expectRequest(t, follower, groups[0].ID, http.MethodPut, "swap", "null", http.StatusNoContent)
+	expectRequest(t, follower, groups[0].ID, http.MethodPatch, "swap", swap, http.StatusNoContent)
+	expectRequest(t, follower, groups[0].ID, http.MethodPatch, "swap",
+		`{"expected":{"active":true,"id":9007199254740992},"value":false}`, http.StatusConflict)
+	expectRequest(t, follower, groups[0].ID, http.MethodPatch, "swap",
+		`{"expected":{"active":true,"id":9007199254740993},"value":null}`, http.StatusNoContent)
+
 	awaitLeader(t, nodes, groups[1].ID)
 	expectRequest(t, follower, groups[1].ID, http.MethodPut, "profile / ?", `"another dictionary"`, http.StatusNoContent)
 	expectRequest(t, follower, groups[0].ID, http.MethodGet, "profile / ?", "", http.StatusOK, value)
@@ -70,6 +83,7 @@ func TestDictionaryReplicationAndRecovery(t *testing.T) {
 	awaitLeader(t, nodes, groups[1].ID)
 	expectRequest(t, nodes[0], groups[0].ID, http.MethodGet, "profile / ?", "", http.StatusOK, value)
 	expectRequest(t, nodes[0], groups[0].ID, http.MethodGet, "after-failure", "", http.StatusOK, "42")
+	expectRequest(t, nodes[0], groups[0].ID, http.MethodGet, "swap", "", http.StatusOK, "null")
 	expectRequest(t, nodes[0], groups[1].ID, http.MethodGet, "profile / ?", "", http.StatusOK, `"another dictionary"`)
 
 	err = nodes[0].manager.Apply(groups[:1])
@@ -84,6 +98,63 @@ func TestDictionaryReplicationAndRecovery(t *testing.T) {
 	awaitValue(t, nodes[0], groups[1].ID, "profile / ?", `"another dictionary"`)
 }
 
+func TestCompareAndSwapLastTicket(t *testing.T) {
+	nodes, groups := startCluster(t, "dictionary")
+	group := groups[0].ID
+	leader := awaitLeader(t, nodes, group)
+	expectRequest(t, nodes[leader], group, http.MethodPut, "tickets", "1", http.StatusNoContent)
+
+	var clients []*collections.Dictionary
+	for i, node := range nodes {
+		if i == leader {
+			continue
+		}
+		client, err := collections.New(node.server.URL + "/state/" + group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tickets int
+		found, err := client.Get(t.Context(), "tickets", &tickets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !found || tickets != 1 {
+			t.Fatalf("expected one ticket via %s, got %d", node.id, tickets)
+		}
+		clients = append(clients, client)
+	}
+
+	buy := func(client *collections.Dictionary) bool {
+		swapped, err := client.CompareAndSwap(t.Context(), "tickets", 1, 0)
+		if err != nil {
+			t.Error(err)
+		}
+		return swapped
+	}
+	start := make(chan struct{})
+	results := make(chan bool, len(clients))
+	for _, client := range clients {
+		go func() {
+			<-start
+			results <- buy(client)
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if first == second {
+		t.Fatalf("expected one successful purchase, got %t and %t", first, second)
+	}
+	for _, node := range nodes {
+		awaitValue(t, node, group, "tickets", "0")
+	}
+
+	stopTestNode(t, nodes[leader])
+	awaitLeader(t, nodes, group)
+	if buy(clients[0]) {
+		t.Fatal("the new leader sold the last ticket again")
+	}
+}
+
 func TestIsolatedLeaderCannotAcknowledgeOrRead(t *testing.T) {
 	nodes, groups := startCluster(t, "dictionary")
 	group := groups[0]
@@ -95,6 +166,7 @@ func TestIsolatedLeaderCannotAcknowledgeOrRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectRequest(t, nodes[leader], group.ID, http.MethodPut, "isolated", "true", http.StatusServiceUnavailable)
+	expectRequest(t, nodes[leader], group.ID, http.MethodPatch, "value", `{"expected":1,"value":0}`, http.StatusServiceUnavailable)
 	expectRequest(t, nodes[leader], group.ID, http.MethodGet, "value", "", http.StatusServiceUnavailable)
 	remaining := []*testNode{nodes[(leader+1)%3], nodes[(leader+2)%3]}
 	awaitLeader(t, remaining, group.ID)

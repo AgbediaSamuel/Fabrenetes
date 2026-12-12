@@ -19,6 +19,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("CONNECT /state/{id}/raft", m.connect)
 	mux.HandleFunc("GET /state/{id}/values", m.value)
 	mux.HandleFunc("PUT /state/{id}/values", m.value)
+	mux.HandleFunc("PATCH /state/{id}/values", m.value)
 	mux.HandleFunc("DELETE /state/{id}/values", m.value)
 	return mux
 }
@@ -66,8 +67,20 @@ func (m *Manager) value(w http.ResponseWriter, request *http.Request) {
 		w.Write(value)
 		return
 	}
-	change := operation{Method: "delete", Key: key}
-	if request.Method == http.MethodPut {
+	change := operation{Key: key}
+	switch request.Method {
+	case http.MethodDelete:
+		change.Method = "delete"
+	case http.MethodPatch:
+		swap, err := api.ReadCompareAndSwap(request.Body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		change.Method = "compare-and-swap"
+		change.Expected = swap.Expected
+		change.Value = swap.Value
+	case http.MethodPut:
 		value, err := io.ReadAll(request.Body)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "could not read value")
@@ -79,6 +92,9 @@ func (m *Manager) value(w http.ResponseWriter, request *http.Request) {
 		}
 		change.Method = "put"
 		change.Value = value
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
 	}
 	payload, err := json.Marshal(change)
 	if err != nil {
@@ -89,6 +105,10 @@ func (m *Manager) value(w http.ResponseWriter, request *http.Request) {
 	err = waitFor(request.Context(), future)
 	if err == nil {
 		err, _ = future.Response().(error)
+	}
+	if err == errValueMismatch {
+		writeError(w, http.StatusConflict, err.Error())
+		return
 	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())

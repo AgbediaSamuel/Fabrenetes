@@ -1,7 +1,10 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"hash/fnv"
+	"io"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -114,6 +117,24 @@ type StateReplicaStatus struct {
 type StateMember struct {
 	ID      string `json:"id"`
 	Address string `json:"address"`
+}
+
+type CompareAndSwapRequest struct {
+	Expected json.RawMessage `json:"expected"`
+	Value    json.RawMessage `json:"value"`
+}
+
+func ReadCompareAndSwap(r io.Reader) (CompareAndSwapRequest, error) {
+	var change CompareAndSwapRequest
+	body, err := io.ReadAll(r)
+	if err != nil {
+		return change, err
+	}
+	err = json.Unmarshal(body, &change)
+	if err != nil || change.Expected == nil || change.Value == nil {
+		return change, errors.New("expected and value must both be present in the JSON body")
+	}
+	return change, nil
 }
 
 type Package struct {

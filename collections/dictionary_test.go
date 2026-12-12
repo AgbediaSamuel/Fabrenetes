@@ -120,6 +120,10 @@ func TestDictionaryErrors(t *testing.T) {
 	if err == nil || err.Error() != "no state leader is available" {
 		t.Fatalf("PUT error: %v", err)
 	}
+	swapped, err := dictionary.CompareAndSwap(t.Context(), "key", 1, 0)
+	if swapped || err == nil || err.Error() != "no state leader is available" {
+		t.Fatalf("compare-and-swap during outage: swapped=%v, err=%v", swapped, err)
+	}
 	err = dictionary.Delete(context.Background(), "key")
 	if err == nil || err.Error() != "no state leader is available" {
 		t.Fatalf("DELETE error: %v", err)
@@ -127,6 +131,10 @@ func TestDictionaryErrors(t *testing.T) {
 	err = dictionary.Put(context.Background(), "key", make(chan int))
 	if err == nil {
 		t.Fatal("expected an error for a value that cannot be JSON encoded")
+	}
+	swapped, err = dictionary.CompareAndSwap(t.Context(), "key", make(chan int), 0)
+	if swapped || err == nil {
+		t.Fatal("expected an error for an invalid comparison")
 	}
 }
 

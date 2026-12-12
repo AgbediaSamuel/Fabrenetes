@@ -4,6 +4,8 @@ Fabrenetes runs applications across multiple machines and lets you see where the
 
 This is an ongoing project for Minerva University's Distributed Systems Tutorial, Fall 2026.
 
+[Read the project write-up](https://agbediasamuel.github.io/Fabrenetes/)
+
 ## How it works
 
 A service describes an application and how many copies to run. The coordinator decides where each copy goes, starting with the workers that have the fewest assignments. A worker is the program on each computer that starts applications and reports how they're doing.
@@ -12,34 +14,33 @@ You can upload files with `--package` or a saved container image with `--image`.
 
 ## Try it locally
 
-On macOS or Linux, you'll need Git, Go 1.24 or newer and Node.js for the [clock application](demo/clock).
+On macOS or Linux, you'll need Git, Go 1.24 or newer and Node.js for the [clock application](demo/clock). Build Fabrenetes once.
 
 ```sh
 git clone https://github.com/AgbediaSamuel/Fabrenetes.git
 cd Fabrenetes
-GOBIN="$HOME/.local/bin" go install ./cmd/fabrenetes
-export PATH="$HOME/.local/bin:$PATH"
+go build ./cmd/fabrenetes
 ```
 
-The last line lets you run `fabrenetes` from any directory. Add it to your shell's startup file (for example, `~/.zshrc`) or run it in each new terminal.
+Open three terminals in the `Fabrenetes` folder. Each uses the `./fabrenetes` program you just built.
 
 **Terminal 1** — Start the coordinator. It listens at `http://127.0.0.1:8080` by default.
 
 ```sh
-fabrenetes coordinator
+./fabrenetes coordinator
 ```
 
 **Terminal 2** — Start a worker on the same computer.
 
 ```sh
-fabrenetes worker --id local
+./fabrenetes worker --id local
 ```
 
-**Terminal 3** — From the repository root, upload the clock and see where it runs.
+**Terminal 3** — Upload the clock and see where it runs.
 
 ```sh
-fabrenetes create --name clock --package ./demo/clock --port 9001 ./clock
-fabrenetes services
+./fabrenetes create --name clock --package ./demo/clock --port 9001 ./clock
+./fabrenetes services
 ```
 
 Once the clock shows `running`, ask for the time.
@@ -50,28 +51,27 @@ curl http://127.0.0.1:8080/apps/clock/time
 
 The response includes the worker, instance ID and process ID. Open the [dashboard](http://127.0.0.1:8080/), click **Stop instance** and wait for the restart count to increase. Run the same request again to see the new process ID.
 
-When you're done, run `fabrenetes delete clock`, then press Ctrl-C in the worker and coordinator terminals.
+When you're done, run `./fabrenetes delete clock`, then press Ctrl-C in the worker and coordinator terminals.
 
 ### Run a worker on another computer
 
-Install Fabrenetes and Node.js on both computers. Use a trusted network since anyone who can reach the coordinator can start applications. On the first computer, start the coordinator with the command below and run `fabrenetes worker --id local` in another terminal.
+Build Fabrenetes as above and install Node.js on both computers. Use a trusted network since anyone who can reach the coordinator can start applications. On the first computer, start the coordinator as shown below and run `./fabrenetes worker --id local` in another terminal.
 
 ```sh
-fabrenetes coordinator --listen 0.0.0.0:8080
+./fabrenetes coordinator --listen 0.0.0.0:8080
 ```
 
 On the second computer, replace `192.168.1.10` with the first computer's IP address.
 
 ```sh
-export coordinator_url=http://192.168.1.10:8080
-fabrenetes worker --id remote
+./fabrenetes worker --id remote --coordinator http://192.168.1.10:8080
 ```
 
-On the first computer, wait until `fabrenetes workers` shows both workers as `ready`. From the repository root, create two copies of the clock.
+On the first computer, wait until `./fabrenetes workers` shows both workers as `ready`, then create two copies of the clock.
 
 ```sh
-fabrenetes create --name clock --replicas 2 --package ./demo/clock --port 9001 ./clock
-fabrenetes services
+./fabrenetes create --name clock --replicas 2 --package ./demo/clock --port 9001 ./clock
+./fabrenetes services
 ```
 
 Both workers download the clock from the coordinator. Once both copies are running, run this command a few times on the first computer. The coordinator sends requests to each copy in turn, so the worker ID alternates between `local` and `remote`.
@@ -80,7 +80,7 @@ Both workers download the clock from the coordinator. Once both copies are runni
 curl http://127.0.0.1:8080/apps/clock/time
 ```
 
-To use a different port on the same computer, start `fabrenetes coordinator --listen 127.0.0.1:8081` and run `export coordinator_url=http://127.0.0.1:8081` in the worker and CLI terminals.
+You can also use another port on the same computer. Start the coordinator with `--listen 127.0.0.1:8081` and pass `--coordinator http://127.0.0.1:8081` to the worker and CLI commands. Setting `coordinator_url` to that URL saves repeating the flag.
 
 ## CLI and API
 
@@ -88,10 +88,10 @@ The CLI and dashboard use the same HTTP API.
 
 | CLI command | API request | What it does |
 | --- | --- | --- |
-| `fabrenetes workers` | `GET /workers` | Lists workers, IP addresses and status. |
-| `fabrenetes create` | `POST /services` | Creates a service. |
-| `fabrenetes services` | `GET /services` | Shows where each copy runs, its port, process ID, status and restart count. |
-| `fabrenetes delete <name>` | `DELETE /services/{name}` | Removes the service and stops its copies. |
+| `./fabrenetes workers` | `GET /workers` | Lists workers, IP addresses and status. |
+| `./fabrenetes create` | `POST /services` | Creates a service. |
+| `./fabrenetes services` | `GET /services` | Shows where each copy runs, its port, process ID, status and restart count. |
+| `./fabrenetes delete <name>` | `DELETE /services/{name}` | Removes the service and stops its copies. |
 
 ## Where to look
 
@@ -100,7 +100,8 @@ The CLI and dashboard use the same HTTP API.
 - [internal/coordinator](internal/coordinator) assigns work, routes requests and serves the [dashboard](internal/coordinator/dashboard).
 - [internal/worker](internal/worker) downloads files, starts applications and restarts crashed copies.
 - [collections](collections) is the Go client for the dictionary. [internal/state](internal/state) handles partitioning and replication.
-- [demo](demo) contains the clock and a recovery demo. [examples](examples) contains the echo and dictionary applications.
+- [examples/echo](examples/echo) shows which worker answered a request. [examples/dictionary](examples/dictionary) shows how an application saves and retrieves JSON.
+- [demo](demo) contains the clock and [quorum.py](demo/quorum.py), an optional script that stops and restarts worker agents to test the dictionary on three dedicated VMs.
 - [deploy](deploy) contains the Linux service file for running a worker in the background.
 
 ## Tests

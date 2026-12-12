@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Building Fabrenetes for my Distributed Systems class</title>
+  <meta name="description" content="I used ideas from Kubernetes and Azure Service Fabric to run applications across machines and replicate their data.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --paper: #151411;
+      --ink: #f0efea;
+      --muted: #aeada4;
+      --line: #383732;
+      --panel: #1e1d19;
+      --measure: 640px;
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0; background: var(--paper); color: var(--ink);
+      font: 17px/1.62 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      letter-spacing: -.012em;
+    }
+    a { color: inherit; text-decoration-color: #87857b; text-underline-offset: .18em }
+    a:hover { text-decoration-color: currentColor }
+    :focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+    header, footer {
+      display: flex; justify-content: space-between; align-items: baseline;
+      max-width: 1280px; padding: 20px 28px; margin: auto; font-size: 15px;
+    }
+    header a, footer a, h2 a { text-decoration: none }
+    header strong { font-weight: 600; font-size: 18px; letter-spacing: -.035em }
+    header a:hover, footer a:hover, h2 a:hover { text-decoration: underline }
+    main { max-width: var(--measure); margin: clamp(48px, 8vw, 106px) auto 96px; position: relative }
+    header a, time, .byline, .topic, .caption, footer { color: var(--muted) }
+    time, .byline, .topic { font-size: 16px }
+    .topic { position: absolute; left: calc(-50vw + var(--measure)/2 + 28px); top: 0 }
+    h1, h2 { font-weight: 500; text-wrap: balance; line-height: 1.12; letter-spacing: -.045em }
+    h1 { margin: .17em 0 .5em; font-size: clamp(34px, 4.5vw, 42px) }
+    .deck { color: var(--muted); font-size: 20px; line-height: 1.4; margin-bottom: .65em; text-wrap: pretty }
+    .byline { margin-bottom: 34px }
+    p code { font: .89em ui-monospace, Menlo, Consolas, monospace }
+    h2 { font-size: 28px; margin: 2.1em 0 .7em; scroll-margin-top: 1em }
+    h2 a:hover::after { content: ' #'; color: var(--muted); font-size: .75em }
+    p { margin: 0 0 1.13em }
+    figure {
+      background: #eeeee9; color: #252823; border-radius: 5px;
+      margin: 42px 0 32px; padding: 22px 24px 14px; font-size: 14px;
+      font-variant-numeric: tabular-nums; line-height: 1.42; letter-spacing: 0;
+    }
+    .key, .controls, .keys { display: flex; align-items: center; gap: 14px }
+    .key, .controls { justify-content: space-between }
+    .key { flex-wrap: wrap; row-gap: 6px; font-size: 13px }
+    .key strong { font-weight: 600 }
+    .keys span::before { display: inline-block; vertical-align: middle; content: ''; margin-right: 6px }
+    .running::before { background: #acd2be; width: 18px; height: 10px }
+    .reply::before { background: #144738; width: 7px; height: 7px; border-radius: 50% }
+    svg { display: block; width: 100%; height: auto; margin: 8px auto 14px; overflow: visible }
+    svg text { font: 14px ui-monospace, Menlo, monospace; fill: #424d46 }
+    .controls { border-top: 1px solid #c8cfc9; padding-top: 10px }
+    [hidden] { display: none }
+    .buttons { display: flex; gap: 2px; margin-right: -8px }
+    button { font: inherit; font-weight: 500; color: inherit; background: none; border: 0; padding: 6px 9px; border-radius: 4px; cursor: pointer }
+    button:hover { background: #dfe2db }
+    button:active { background: #d3d8d0 }
+    button:disabled { color: #858782; cursor: default; background: none }
+    figcaption { min-height: 3.1em; margin-top: 4px }
+    .event { font-weight: 600 }
+    details, pre { padding: 13px 18px; border-radius: 5px; background: var(--panel) }
+    details { font-size: 15px; margin-bottom: 38px }
+    summary { cursor: pointer; color: var(--muted) }
+    ol { margin: 10px 0 0; padding-left: 24px }
+    li { padding: 2px 0 }
+    pre { margin: 1.4em 0; font: 14px/1.65 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0; overflow-x: auto }
+    table { width: 100%; margin: 30px 0 10px; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums }
+    th, td { padding: 9px 6px; text-align: right; border-bottom: 1px solid var(--line) }
+    th:first-child, td:first-child { text-align: left; padding-left: 0 }
+    th { font-weight: 500; color: var(--muted) }
+    .caption { font-size: 14px; line-height: 1.45; margin-bottom: 26px }
+    footer { border-top: 1px solid var(--line); padding-bottom: 36px }
+    @media(max-width: 1080px) { .topic { display: none } }
+    @media(min-width: 1280px) { .topic { left: -292px } }
+    @media(max-width: 700px) {
+      main { margin: 40px 20px 70px }
+      header, footer { padding: 16px 20px }
+      figure { margin: 30px -4px 22px; padding: 14px; font-size: 13px }
+      .key { font-size: 12px }
+      .keys { gap: 10px }
+      svg text { font-size: 18px }
+      figcaption { min-height: 4.4em }
+      .controls { gap: 0 }
+      button { padding: 8px }
+      table { font-size: 13px; line-height: 1.35 }
+      pre { font-size: 13px; padding: 12px }
+    }
+    @media print {
+      :root { --paper: white; --panel: #f3f3f3; --ink: black; --muted: #555; color-scheme: light }
+      body { font-size: 11pt }
+      header, footer, details, .controls, .topic { display: none }
+      main { margin: auto }
+      figure, table, pre { break-inside: avoid }
+      h2 { break-after: avoid }
+    }
+  </style>
+</head>
+<body id="top">
+  <header><strong>Fabrenetes</strong><a href="https://github.com/AgbediaSamuel/Fabrenetes">GitHub repository</a></header>
+  <main>
+    <div class="topic">Distributed systems</div>
+    <article>
+      <time datetime="2026-12-12">Dec 12, 2026</time>
+      <h1>Building Fabrenetes for my Distributed Systems class</h1>
+      <p class="deck">I borrowed ideas from Kubernetes and Azure Service Fabric to run applications across several computers and keep their data in sync.</p>
+      <div class="byline">Samuel Agbedia</div>
+      <p>Before taking Distributed Systems this semester, I knew very little about Kubernetes. I knew what people used it for, but if you’d asked me how it decided where to run an application or what to do when a computer failed, I probably wouldn’t have had an answer.</p>
+      <p>So, naturally, I decided that my final project for the class would be to build something similar to Kubernetes. In hindsight, I probably underestimated how much work that would involve.</p>
+      <p>As though building something similar to Kubernetes wasn’t ambitious enough, I came across the <a href="https://dprg.cs.uiuc.edu/data/files/2018/ServiceFabricEuroSys2018.pdf">Azure Service Fabric paper</a> and decided I wanted to implement some of its features as well.</p>
+      <p>What I found particularly interesting about Service Fabric was that I could use a dictionary in my application and have Service Fabric take care of replicating its contents across several computers. If I saved something through one copy of my application, I could retrieve it through another.</p>
+      <p>I called the project <a href="https://github.com/AgbediaSamuel/Fabrenetes">Fabrenetes</a> and built it in Go for my Distributed Systems tutorial at Minerva University. One idea from <a href="https://research.google/pubs/borg-omega-and-kubernetes/">Borg, Omega, and Kubernetes</a> gave me a starting point. I wanted to specify how many copies of an application to keep running and leave it to Fabrenetes to figure out where to run them.</p>
+
+      <details>
+        <summary>Table of contents</summary>
+        <ol>
+          <li><a href="#clock">Where does each copy run?</a></li>
+          <li><a href="#heartbeat">How many copies are running?</a></li>
+          <li><a href="#dictionary">Sharing data between copies of an application</a></li>
+          <li><a href="#order">What happens when two people write to the same key?</a></li>
+          <li><a href="#replication">How Fabrenetes replicates a write</a></li>
+          <li><a href="#recovery">Losing the leader</a></li>
+          <li><a href="#coordinator">Running without the coordinator</a></li>
+          <li><a href="#last-ticket">Selling the last ticket</a></li>
+        </ol>
+      </details>
+
+      <h2 id="clock"><a href="#clock">Where does each copy run?</a></h2>
+      <p>Say you have a small <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/demo/clock">JavaScript application</a> that tells you what time it is, and for whatever reason, you’d like to run three copies of it across two computers. How would you go about doing that?</p>
+      <p>This was one of the first problems I had to solve while building Fabrenetes. I needed some way to keep track of the computers available to me, what each of them was running and where to run subsequent applications.</p>
+      <p>I call each of these computers a worker. On each one, I run a program called a worker agent that starts applications and reports what it’s running to another program, the coordinator.</p>
+      <p>The coordinator assigns each copy, or instance, to the worker with the fewest assignments. If both computers start out idle, each gets one instance and one of them gets the third. The two instances on the same computer listen on different ports.</p>
+      <p>I called the application clock. It’s a small web server that I wrote in JavaScript. When I request <code>/time</code>, it returns the current time in UTC, the ID of the worker and the ID of the process that answered. The last two details let me tell the copies apart.</p>
+      <p>In October, I could tell Fabrenetes how many copies of the application to run, but I still had to <a href="https://github.com/AgbediaSamuel/Fabrenetes/tree/3c9e7a49e79fea9a20f255e1f61bbee50527c991#try-it-locally">put the file on every computer</a> the coordinator might pick. Now I create a service called <code>clock</code> through the dashboard or the command line. I upload the file once, provide the command to run it with Node.js and choose a starting port. Each worker downloads the file and reports the port it picks for each instance.</p>
+      <p>If the computers don’t have Node.js, I can package it with the application in a container image. On Linux, the worker agent uses Podman to run the container.</p>
+      <p>I didn’t want to look up each instance’s IP address and port just to ask for the time. I gave the service <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/coordinator/routing.go#L21-L37">one address on the coordinator</a>. When I run the coordinator on my computer with the default settings, I can open this URL in my browser.</p>
+      <pre><code>http://127.0.0.1:8080/apps/clock/time</code></pre>
+      <p>For this test, I set the replica count to two and ran two worker agents, A and B, on my laptop. The coordinator uses <code>/apps/clock</code> to find the service and forwards <code>/time</code> to each instance in turn. I sent four requests and got replies from A, B, A and B, in that order.</p>
+
+      <h2 id="heartbeat"><a href="#heartbeat">How many copies are running?</a></h2>
+      <p>I borrowed an idea from <a href="https://kubernetes.io/docs/concepts/architecture/controller/">Kubernetes controllers</a>. About once a second, each worker agent sends the coordinator a message called a heartbeat. It lists the instances on that worker. The coordinator replies with the <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/coordinator/server.go#L194-L207">instances it should be running</a>. The agent compares the two lists.</p>
+      <p>If the clock process crashes, the agent still sees the instance on its list of assignments. It starts a new process for that instance. The instance keeps its ID, but the operating system gives the new process a different ID.</p>
+      <p>I left out <a href="https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/">automatic scaling</a>, which would let Fabrenetes change the number of instances as demand changes. I wanted to see how well it could keep just two running.</p>
+      <p>One of the things we discussed in our first Distributed Systems class was how difficult it is to distinguish between a computer that has failed and one that you simply cannot communicate with. I eventually ran into this problem while testing Fabrenetes.</p>
+      <p>I set up three Linux virtual machines, A, B and C. I ran a worker agent on each and the coordinator on A. I switched to a <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/examples/echo/main.go">Go echo service</a> that returns whatever message I send it along with the worker ID and process ID. That let me match each reply to a particular request. A and B each ran one copy. I left C free to run a replacement.</p>
+      <p>I sent about ten requests per second through the coordinator. In one experiment, I powered off B. In the other, I blocked only the heartbeats that B sent to the coordinator. The coordinator could still send requests to the application on B.</p>
+      <table>
+        <thead>
+          <tr><th scope="col">What I did</th><th scope="col">Successful requests</th><th scope="col">First reply from C</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>I powered off B</td><td>237 of 297</td><td>6.33–6.35 s</td></tr>
+          <tr><td>I blocked B’s heartbeats</td><td>291 of 291</td><td>6.15–7.15 s</td></tr>
+        </tbody>
+      </table>
+      <p class="caption">Each row covers three runs. I allowed one second per request and measured the time to C’s first reply from when I powered off B or blocked its heartbeats.</p>
+      <p>The coordinator kept sending every other request to B until five seconds had passed since B’s last heartbeat. That explains all 60 timeouts when I powered off B. Why did C take more than six seconds to reply?</p>
+      <p>The coordinator had to wait for C’s next heartbeat before it could tell the agent to <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/coordinator/services.go#L238-L275">start a replacement on C</a>. C then had to start the process and report it running before the coordinator could send it a request. I could shorten the five-second timeout, but then a brief network interruption could trigger a replacement even more easily.</p>
+      <p>When I blocked only B’s heartbeats, all 291 requests succeeded. I found the extra copy by comparing the replies with the processes I could see on each machine.</p>
+
+      <figure aria-label="Recorded replies and active processes in one Linux run">
+        <div class="key">
+          <strong>Replay of one run with 95 requests</strong>
+          <div class="keys"><span class="running">Process running</span><span class="reply">HTTP reply</span></div>
+        </div>
+        <svg viewBox="0 0 600 205" role="img" aria-labelledby="chart-title chart-desc">
+          <title id="chart-title">Application processes and HTTP responses on each worker</title>
+          <desc id="chart-desc">The bars show when the echo service was running on each machine. Each dot marks a response. B answered its last request at 4.89 seconds and was still running its copy when C first responded at 7.16 seconds.</desc>
+          <path stroke="#c4cfc5" stroke-width="1" fill="none" d="M80 22H590V163H80Z M182 22V163 M284 22V163 M386 22V163 M488 22V163 M80 69H590 M80 116H590"/>
+          <g text-anchor="middle">
+            <text x="80" y="187">0</text><text x="182" y="187">2</text>
+            <text x="284" y="187">4</text><text x="386" y="187">6</text>
+            <text x="488" y="187">8</text><text x="586" y="187">10s</text>
+          </g>
+          <text x="0" y="51">A 405</text><text x="0" y="98">B 403</text><text x="0" y="145">C 400</text>
+          <g fill="#acd2be">
+            <rect x="80" y="34" width="497.25" height="23"/>
+            <rect x="80" y="81" width="460.43" height="23"/>
+            <rect x="387.89" y="128" width="189.36" height="23"/>
+          </g>
+          <g id="replies" fill="#144738"></g>
+          <path id="cursor" d="M0 12V164" stroke="#b34523" stroke-width="1.6" transform="translate(445.16 0)"/>
+        </svg>
+        <div class="controls" hidden>
+          <span class="event" id="time">7.160 s</span>
+          <div class="buttons">
+            <button type="button" id="previous">Back</button>
+            <button type="button" id="play">Replay</button>
+            <button type="button" id="next">Next</button>
+          </div>
+        </div>
+        <figcaption aria-live="polite">I blocked B’s heartbeats 0.824 seconds into this run. C answers 6.34 seconds later, while process 403 still runs on B.</figcaption>
+      </figure>
+
+      <p>In one run, the coordinator had already switched to A and C while B still ran process 403. For about three seconds, all three machines ran the service.</p>
+      <p>When I let B send heartbeats again, the coordinator replied with B’s current assignments. It had given the replacement on C a new instance ID and left B’s old ID off the list. The <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/worker/processes.go#L61-L76">worker on B stopped process 403</a>. If I’d kept blocking the heartbeats, B could have kept running that copy indefinitely.</p>
+
+      <h2 id="dictionary"><a href="#dictionary">Sharing data between copies of an application</a></h2>
+      <p>A new clock process can answer its first request without knowing anything about the previous one. Now suppose I’m selling tickets. If I save Ada’s name under seat 12A through the application on B, what will someone who checks that seat through C see?</p>
+      <p><a href="https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/">Kubernetes StatefulSets</a> let an instance keep its identity and reconnect to its storage when it moves. I wanted the copies on B and C to share changes while both were running.</p>
+      <p>I also wanted applications to save data the same way whether I ran them as processes or in containers. This is where Service Fabric’s <a href="https://learn.microsoft.com/en-us/azure/service-fabric/service-fabric-reliable-services-reliable-collections">Reliable Collections</a> came in. They let developers use familiar data structures like dictionaries and queues while Service Fabric saves the data to disk and replicates it across machines.</p>
+      <p>I started with a dictionary. Each entry pairs a key with a value. In this case, the key is 12A and the value is Ada. Fabrenetes exposes <code>Get</code>, <code>Put</code> and <code>Delete</code> through its <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/collections/dictionary.go">Go client</a>. I can use <code>Put</code> to add or replace a value, <code>Get</code> to look it up and <code>Delete</code> to remove it.</p>
+      <p>To try it out, I wrote a small <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/examples/dictionary/main.go">dictionary application</a> in Go. It’s a web server with one endpoint, <code>/value</code>. I give it a key in the URL and tell it whether to write, read or delete the value. It knows nothing about tickets or who can book a seat.</p>
+      <p>I ran it on my laptop as a service called seats and marked it as stateful. For the clock, I chose the number of instances myself. For a stateful service, Fabrenetes currently requires three workers. Each runs one instance of the application and keeps a copy of the service’s dictionary.</p>
+      <p>I sent a <code>PUT</code> request to <code>/apps/seats/value?key=12A</code> with the JSON string <code>&quot;Ada&quot;</code> as the body. The coordinator sent it to B. My next request, a <code>GET</code> at the same address, went to C and returned <code>&quot;Ada&quot;</code>. I sent a <code>DELETE</code> request through A and asked B for it again. B returned 404, meaning it could no longer find that key.</p>
+      <p>Each worker gives the application the local address of the dictionary in an environment variable called <code>state_url</code>. The Go client reads this address and sends requests to the worker over HTTP. Applications in other languages can send the same requests directly. The workers replicate only what the application writes to the dictionary.</p>
+
+      <h2 id="order"><a href="#order">What happens when two people write to the same key?</a></h2>
+      <p>Suppose B receives Ada’s name for seat 12A at the same time C receives Ben’s. If each worker accepts the write and tells the others about it, will they all end up with the same name?</p>
+      <p>I tried this in <a href="https://github.com/cscheffler/dslabs">DSLabs</a>, a simulator that lets me control when each machine receives a message. I started with a simple multi-leader algorithm. Any of the three machines could accept writes. Each sent its changes to the others and applied incoming writes in the order they arrived.</p>
+      <p>I wrote Ada on one machine and Ben on another before either heard from the other. The first wrote Ada, then received Ben. The second wrote Ben, then received Ada. Even after all the messages arrived, one machine had Ben and the other two had Ada.</p>
+      <p>In the single-leader version, one machine numbered the writes and the others applied them in that order. All three ended up with Ben. In a separate simulation, I gave each machine a counter called a <a href="https://www.cl.cam.ac.uk/teaching/2021/ConcDisSys/dist-sys-notes.pdf#page=34">Lamport clock</a>. I used the counters to order writes and the sender’s ID to break ties. All three agreed on Ben again. Vector clocks could have told me that neither write depended on the other. I’d still need a rule for deciding which name to keep.</p>
+      <p>I still had to decide when Fabrenetes could tell me it had saved a value. I’d come across this problem while studying Viewstamped Replication, a protocol for keeping copies of data in sync. If the leader confirms a write and immediately crashes, how do the other two machines know which value to keep?</p>
+
+      <h2 id="replication"><a href="#replication">How Fabrenetes replicates a write</a></h2>
+      <p>Under the hood, the dictionary is essentially a Go map. Each worker keeps its own copy. Fabrenetes uses <a href="https://github.com/hashicorp/raft">HashiCorp’s implementation of Raft</a> to elect a leader and replicate an ordered record of changes called a log. Each worker <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/state/dictionary.go#L28-L54">applies those changes</a> to its map in the order Raft commits them.</p>
+      <p>The coordinator picks the application instance that handles a request. The workers choose the dictionary leader independently. So the coordinator can send my request for seat 12A to the application on B even if A leads the dictionary. In that case, the application calls <code>Put</code> and the agent on B forwards the write to A.</p>
+      <p>A records the key 12A and the value Ada in its log and sends the entry to B and C. Once C records it too, A has a majority. A can commit the write, update its map and tell B the write succeeded, even if B’s own log still lacks the entry.</p>
+      <p>I chose three workers because two can still form a majority if one goes down. Suppose A crashes right after replying. B needs C’s vote to take over. Under <a href="https://raft.github.io/raft.pdf#page=8">Raft’s voting rules</a>, C won’t vote for B if B’s log is behind.</p>
+      <p><a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/state/http.go#L51-L118">Reads go through the leader</a> too. If A still leads when I look up seat 12A through C, the worker on C forwards the request to A. Before reading its map, A checks that it can reach a majority and waits until it has applied all earlier changes. Even if C hasn’t updated its own map yet, the application on C can return Ada.</p>
+      <p>Each worker saves <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/state/manager.go#L187-L237">the log and snapshots</a> to disk. A snapshot captures the contents of the map at one point in time. When a worker restarts, it restores the latest snapshot if it has one, replays any later changes and catches up with the other workers.</p>
+
+      <h2 id="recovery"><a href="#recovery">Losing the leader</a></h2>
+      <p>I ran <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/state/combined_crisis_test.go#L21-L107">a test with 20 clients</a> on my laptop. Each client wrote to a new key with every request so I could check each value later. I killed the leader, cut the connection between the two remaining workers and dropped or delayed some client requests. Neither worker confirmed a write on its own.</p>
+      <p>Once I reconnected the two workers, they elected a leader. I overwrote one value and deleted another using two keys I’d set aside for that purpose. After the third worker restarted from disk and caught up, all three dictionaries matched. Each reflected both changes and contained every write the workers had confirmed, 129 in one run and 123 in another.</p>
+      <p>I couldn’t count a timeout as a lost write. A worker might have saved the value before the client gave up waiting for a reply.</p>
+      <p>If a worker never comes back, Fabrenetes can start a replacement clock process on another worker with Node.js. The dictionary still depends on the same three workers. Two can continue if one goes down, but I haven’t implemented a way to bring in a new member.</p>
+
+      <h2 id="coordinator"><a href="#coordinator">Running without the coordinator</a></h2>
+      <p>The coordinator gives the application a shared address, but the workers manage the dictionary themselves. Could I still read and write values if I stopped the coordinator?</p>
+      <p>For <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/worker/workflow_test.go#L251-L289">this test</a>, I split the dictionary into two groups of keys, or partitions. Fabrenetes <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/api/api.go#L86-L93">hashes each key</a> to get a number and uses the remainder after dividing it by the partition count. With two partitions, even numbers go to partition 0 and odd numbers go to partition 1. Each partition has its own leader and log. The same three workers store both partitions.</p>
+      <p>When I stopped the coordinator, the shared address stopped working. The application processes kept running, so I looked up their individual IP addresses and ports. I connected directly to one instance, wrote a key in each partition and read both values through another instance.</p>
+      <p>When I restarted the coordinator with its saved assignments, I could read both values through the shared address again. The process IDs were the same as before the outage.</p>
+      <p>An exercise from my distributed databases class got me curious about what would happen if I changed the number of partitions. With four, Fabrenetes would look for the key <code>tickets</code> in partition 2. With five, it would look in partition 0. Unless I moved the value too, the application would no longer find it. For now, I choose the partition count when I create a service and Fabrenetes keeps it fixed.</p>
+
+      <h2 id="last-ticket"><a href="#last-ticket">Selling the last ticket</a></h2>
+      <p>Say you and I are trying to buy the last ticket to an event. We both check how many tickets are available, see that there’s one left and proceed to buy it. Which of us gets the ticket?</p>
+      <p>I went back to the dictionary application and set the value of <code>tickets</code> to 1. I ran three workers on my laptop and sent one request through B and another through C. I waited until both instances had read 1 before I let either of them update the count. I then had both instances call <code>Put</code> to set <code>tickets</code> to 0 at the same time.</p>
+      <p>Both writes succeeded. Had I confirmed a purchase every time a write succeeded, I’d have sold the same ticket twice.</p>
+      <p>I already had a lock on each worker’s map, and Raft ensured that all three workers applied the writes in the same order. So how could both writes succeed?</p>
+      <p>The leader holds the lock while it reads the count and releases it before the application calls <code>Put</code>. That gives another instance time to read the same value. Even with <a href="https://jepsen.io/consistency/models/linearizable">linearizable reads and writes</a>, where each call appears to take effect at a single instant between the request and the response, the leader can read 1 twice and then write 0 twice.</p>
+      <p>Service Fabric lets developers group several operations into a transaction. For this particular problem, all I needed was a way to change the number of tickets to 0 only if I still had one left.</p>
+      <p>I’d run into a similar problem in a class exercise where two workers competed for the same task. I used compare-and-swap so a worker could claim the task only if nobody else had claimed it. I added the same operation to the dictionary.</p>
+      <pre><code>swapped, err := dictionary.CompareAndSwap(ctx, &quot;tickets&quot;, 1, 0)</code></pre>
+      <p>Fabrenetes puts the key, the value I expect and the new value in a single Raft log entry. When a worker applies the first request in the log, it finds 1 and changes it to 0. When it applies the second, it finds 0 and leaves it alone. The Go client returns <code>true</code> for the first request and <code>false</code> for the second. If the request times out, the client returns an error. I can’t tell from the timeout alone whether the write went through.</p>
+      <p>I ran the experiment 20 times with <code>Put</code> and 20 times with <code>CompareAndSwap</code>. Both writes succeeded in all 20 runs with <code>Put</code>. With <code>CompareAndSwap</code>, exactly one succeeded each time. In a <a href="https://github.com/AgbediaSamuel/Fabrenetes/blob/13b862e85822ce1e4f098d656a097cbb890c30c7/internal/state/manager_test.go#L101-L156">separate test</a>, I stopped the leader after the first sale and tried to buy the ticket again. The new leader turned me down.</p>
+      <p>Had I only checked how many tickets I had left at the end of each run, I’d have thought both approaches worked. I had zero tickets left in all 40 runs.</p>
+    </article>
+  </main>
+  <footer><a href="#top">Back to top</a><a href="https://github.com/AgbediaSamuel/Fabrenetes#try-it-locally">Run Fabrenetes</a></footer>
+  <script>
+    const replies = [
+      [9, 218, 424, 635, 841, 1050, 1259, 1471, 1677, 1886, 2093, 2301, 2505, 2709, 2914, 3123, 3328, 3540, 3745, 3952, 4161, 4368, 4578, 4785, 4992, 5097, 5197, 5300, 5401, 5505, 5606, 5711, 5811, 5916, 6020, 6124, 6230, 6332, 6437, 6542, 6646, 6747, 6854, 6953, 7056, 7264, 7471, 7683, 7888, 8097, 8304, 8513, 8714, 8922, 9125, 9330, 9538, 9750],
+      [112, 320, 529, 736, 948, 1156, 1364, 1574, 1781, 1990, 2197, 2401, 2607, 2811, 3019, 3224, 3434, 3642, 3848, 4054, 4263, 4473, 4680, 4890],
+      [7160, 7367, 7577, 7788, 7993, 8199, 8406, 8617, 8819, 9024, 9225, 9435, 9644]
+    ]
+    const events = [
+      [0, 'A and B are running the echo service. The number beside each machine is the process ID of its copy of the service.'],
+      [824, 'I block B’s heartbeats. The coordinator can still forward requests to the application on B.'],
+      [4890, 'B answers its last request. Its copy keeps running while A handles all requests for the next two seconds.'],
+      [6037, 'This is the first time all three copies appear in the process lists. C hasn’t answered a request yet.'],
+      [7160, 'I blocked B’s heartbeats 0.824 seconds into this run. C answers 6.34 seconds later, while process 403 still runs on B.'],
+      [8305, 'I restore B’s connection. When B sends its next heartbeat, the coordinator sends back a list that leaves out B’s original instance.'],
+      [9028, 'B has stopped process 403. The copies on A and C are still running with their original process IDs.']
+    ]
+    const chart = document.querySelector('svg')
+    const cursor = document.querySelector('#cursor')
+    const buttons = document.querySelector('.controls')
+    const play = document.querySelector('#play')
+    const previous = document.querySelector('#previous')
+    const next = document.querySelector('#next')
+    const x = ms => 80 + ms * 0.051
+    for (const [row, times] of replies.entries()) {
+      for (const ms of times) {
+        const dot = document.createElementNS(chart.namespaceURI, 'circle')
+        dot.setAttribute('cx', x(ms))
+        dot.setAttribute('cy', 45.5 + row * 47)
+        dot.setAttribute('r', 2.05)
+        document.querySelector('#replies').append(dot)
+      }
+    }
+    let step = 4
+    let timer
+    function show(index) {
+      step = index
+      const [ms, caption] = events[step]
+      cursor.setAttribute('transform', 'translate(' + x(ms) + ' 0)')
+      document.querySelector('#time').textContent = (ms / 1000).toFixed(3) + ' s'
+      document.querySelector('figcaption').textContent = caption
+      previous.disabled = step === 0
+      next.disabled = step === events.length - 1
+      if (next.disabled) pause()
+    }
+    function pause() {
+      clearInterval(timer)
+      timer = null
+      play.textContent = 'Replay'
+    }
+    previous.onclick = () => { pause(); show(step - 1) }
+    next.onclick = () => { pause(); show(step + 1) }
+    play.onclick = () => {
+      if (timer) return pause()
+      show(0)
+      play.textContent = 'Pause'
+      timer = setInterval(() => show(step + 1), 3400)
+    }
+    buttons.hidden = false
+    show(step)
+  </script>
+</body>
+</html>
